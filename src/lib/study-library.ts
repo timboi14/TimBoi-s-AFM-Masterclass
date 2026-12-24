@@ -80,19 +80,33 @@ function db() { return libraryDb ||= new Promise<IDBDatabase>((resolve,reject)=>
  r.onsuccess=()=>{if(settled){r.result.close();return;}settled=true;clearTimeout(timer);r.result.onversionchange=()=>{r.result.close();libraryDb=undefined;};resolve(r.result);};
  }); }
 async function stored(path:string):Promise<Blob|undefined>{ const d=await db();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Source storage read timed out.')),5000);const r=d.transaction('files').objectStore('files').get(`${SUBJECT}/${path}`);r.onsuccess=()=>{clearTimeout(timer);resolve(r.result);};r.onerror=()=>{clearTimeout(timer);reject(r.error);};}); }
+let temporary: Map<string,File> | undefined;
+export async function forgetBooks() {
+  temporary=undefined;
+  const database=await db();
+  await new Promise<void>((resolve,reject)=>{
+    const tx=database.transaction('files','readwrite');
+    tx.objectStore('files').delete(IDBKeyRange.bound(SUBJECT+'/',SUBJECT+'/\uffff'));
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(Error('Could not remove the saved books. Try again.'));
+  });
+}
 export async function readFile(path:string):Promise<Blob> {
+ const active=temporary?.get(path);
+ if(active)return active;
  try { const b=await stored(path);if(b)return b; }catch { /* local server remains usable */ }
  const r=await fetch(`/personal-library/${path}`);if(!r.ok || r.headers.get('content-type')?.includes('text/html'))throw new Error('Import your personal library folder to open these sources on this device.'); return r.blob();
 }
 export async function loadCatalogue():Promise<Catalogue>{ const c=JSON.parse(await (await readFile('catalog.json')).text());validateCatalogue(c);return c; }
 export function validateCatalogue(c:Catalogue) { if(c.version!==1||c.subject!==SUBJECT||!Array.isArray(c.documents)||!Array.isArray(c.tasks))throw new Error(`Choose the ${SUBJECT} library folder.`);const ids=new Set(c.documents.map(d=>d.id));if(c.tasks.some(t=>!ids.has(t.source)||t.start<1||t.end<t.start))throw new Error('The library has invalid page references.'); }
-export async function importLibrary(files:File[]):Promise<Catalogue>{
- const byPath=new Map(files.map(f=>{ const path=f.webkitRelativePath || f.name;return [path.includes('/')?path.substring(path.indexOf('/')+1):path,f];}));
+export async function importLibrary(files:File[],keep=true):Promise<Catalogue>{
+ const byPath=new Map(files.map(f=>{ const path=f.webkitRelativePath || f.name;return [f.webkitRelativePath && path.includes('/')?path.substring(path.indexOf('/')+1):path,f];}));
  const manifest=byPath.get('catalog.json');if(!manifest)throw new Error('Select the whole subject library folder, including catalog.json.');
  const c:Catalogue=JSON.parse(await manifest.text());validateCatalogue(c);
  for(const doc of c.documents){const f=byPath.get(doc.original);if(!f || !byPath.get(doc.content))throw new Error(`Missing original or extracts: ${doc.title}`);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()))).map(b=>b.toString(16).padStart(2,'0')).join('');if(hash!==doc.sha256)throw new Error(`The original file does not match: ${doc.title}`);}
+ if(!keep){temporary=byPath;return c;}
  const database=await db();await new Promise<void>((resolve,reject)=>{const tx=database.transaction('files','readwrite');for(const [path,file]of byPath)tx.objectStore('files').put(file,`${SUBJECT}/${path}`);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(new Error('Could not save the library. Check available browser storage.'));tx.onabort=()=>reject(new Error('Import interrupted. Previous library was preserved.'));});
- await navigator.storage?.persist?.();return c;
+ temporary=undefined;await navigator.storage?.persist?.().catch(()=>false);return c;
 }
 export async function loadPages(doc:SourceDoc):Promise<SourcePage[]> { return JSON.parse(await(await readFile(doc.content)).text()).pages; }
 export async function originalUrl(doc:SourceDoc):Promise<string>{return URL.createObjectURL(await readFile(doc.original));}

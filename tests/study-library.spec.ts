@@ -60,8 +60,9 @@ test('phone layout, schedule and original source download',async({page})=>{
 test('private folder import works when local source serving is unavailable',async({page})=>{
  await page.route('**/personal-library/**',r=>r.fulfill({status:404,body:'Missing'}));
  await page.goto('/study-room');
- await page.getByRole('link',{name:/Connect books/}).click({timeout:60000});
- await expect(page.getByRole('heading',{name:'Bring your library onto this device'})).toBeVisible({timeout:60000});
+ await page.getByRole('link',{name:/Unlock books/}).click({timeout:60000});
+ await expect(page.getByRole('heading',{name:/Unlock your .* library/})).toBeVisible({timeout:60000});
+ await page.getByText('Use a local folder instead').click();
  await page.locator('input[type=file]').setInputFiles(path.resolve('public/personal-library'));
  await expect(page.getByRole('heading',{name:'Your next sessions'})).toBeVisible({timeout:120000});
  await page.reload();await expect(page.getByRole('heading',{name:'Your next sessions'})).toBeVisible();

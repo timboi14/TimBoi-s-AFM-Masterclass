@@ -928,3 +928,9 @@ html.tba-reduce-motion .sl-home-link * { transition: none !important; }
   .sl *,
   .sl-home-link * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.sl .book-unlock{display:grid;text-align:left;gap:14px;max-width:440px;margin:24px auto}
+.sl .book-unlock input[type=password]{display:block;width:100%;margin-top:6px;font-size:16px;font-family:monospace}
+.sl .book-keep{display:flex;align-items:center;gap:10px;flex-direction:row;font-size:14px;font-weight:600}
+.sl .book-keep input{width:18px;height:18px;accent-color:var(--primary)}
+.sl .book-unlock .sl-muted{margin:0;font-size:13px}

@@ -10,7 +10,7 @@ import {
   buildPlan,
   completeReading,
   emptyProgress,
-  importLibrary,
+  importLibrary, forgetBooks,
   loadCatalogue,
   loadPages,
   originalUrl,
@@ -73,6 +73,8 @@ export function StudyLibraryPage() {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [stage,setStage]=useState('');
+  const [confirmLock,setConfirmLock]=useState(false);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<Progress>(readProgress);
   const [settings, setSettings] = useState(readPlanner);
@@ -110,6 +112,36 @@ export function StudyLibraryPage() {
     setSettings(next);
     savePlanner(next);
   };
+
+  async function unlock(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form=new FormData(event.currentTarget);
+    event.currentTarget.reset();
+    setImporting(true); setError(''); setStage('Checking key…');
+    try {
+      const {downloadBooks}=await import('@/lib/private-books');
+      const files=await downloadBooks(String(form.get('key')),setStage);
+      const loaded=await importLibrary(files,form.has('keep'));
+      setCatalog(loaded);
+    } catch(e) {
+      setError(e instanceof Error && e.message.startsWith('That library key') ? e.message :
+        'Could not open the books. Check your connection and browser storage, then try again.');
+    } finally {setImporting(false);setStage('');}
+  }
+
+  async function lock() {
+    try {
+      await forgetBooks();
+      if ('BroadcastChannel' in window) new BroadcastChannel('study-books').postMessage('locked');
+      window.location.reload();
+    } catch {setError('Could not remove books from this browser. Try again.');}
+  }
+  useEffect(()=>{
+    if(!('BroadcastChannel' in window))return;
+    const channel=new BroadcastChannel('study-books');
+    channel.onmessage=()=>window.location.reload();
+    return ()=>channel.close();
+  },[]);
 
   async function doImport(files: FileList | null) {
     if (!files) return;
@@ -218,17 +250,19 @@ export function StudyLibraryPage() {
           <span className="sl-panel__icon" aria-hidden="true">
             <AppIcon name="book" size={22} />
           </span>
-          <h2>Bring your library onto this device</h2>
-          {task && <p><strong>{task.title}</strong> will open after import.</p>}
-          <p>
-            Select the {SUBJECT}-library folder in Documents / ACCA-Personal-Libraries. Files stay in this browser. Use
-            the same folder on each device.
-          </p>
-          <ImportButton importing={importing} onImport={doImport} primary />
-          <p className="sl-muted">
-            Study progress is included in Settings backups. Keep a copy of this library folder too: source files are stored
-            separately.
-          </p>
+          <h2>Unlock your {SUBJECT} library</h2>
+          {task && <p><strong>{task.title}</strong> will open after unlocking.</p>}
+          <p>Use the same private key for AFM and APM. Your browser opens the encrypted books here.</p>
+          <form onSubmit={unlock} className="book-unlock">
+            <label>Library key<input required type="password" name="key" autoComplete="current-password" autoCapitalize="none" spellCheck={false} disabled={importing}/></label>
+            <label className="book-keep"><input type="checkbox" name="keep" disabled={importing}/> Keep books offline on this trusted device</label>
+            <p className="sl-muted">Anyone using this browser can read saved books. Leave unchecked to clear access on reload or tab close.</p>
+            <button type="submit" className="sl-btn sl-btn--primary" disabled={importing}>{stage || 'Unlock books'}</button>
+          </form>
+          <details className="sl-fold"><summary>Use a local folder instead</summary>
+            <ImportButton importing={importing} onImport={doImport} primary />
+            <p>Folder imports stay in this browser until removed.</p>
+          </details>
         </section>
       )}
 
@@ -247,8 +281,8 @@ export function StudyLibraryPage() {
       {catalog && !document && (library || (!params.has('task') && !params.has('source'))) && (
         <>
           {!library && tab !== 'Sources' && <div className="sl-connect">
-            <span>Use your books for full questions and solutions.</span>
-            <Link to="/study-room?tab=Sources">Connect books ↗</Link>
+            <span>Unlock full questions, solutions and textbooks.</span>
+            <Link to="/study-room?tab=Sources">Unlock books ↗</Link>
           </div>}
           {tab === 'Practice' && <div className="sl-connect"><Link to="/practice">Start a practice drill →</Link><Link to="/training/mock">Take a timed mock →</Link></div>}
           {tab === 'Plan' && plan.slots[0]?.tasks[0] && (() => {
@@ -527,7 +561,13 @@ export function StudyLibraryPage() {
                   PDF page numbers are physical file pages, including front matter. Use the original for tables, formulas, handwritten
                   notes and diagrams. Extracted text is searchable but can lose layout.
                 </p>
-                <ImportButton importing={importing} onImport={doImport} />
+                <div className="sl-actions">
+                  {confirmLock ? <><p>Remove this subject’s books from this browser? Study progress and downloaded files stay on your device.</p>
+                    <button className="sl-btn" onClick={lock}>Remove and lock</button>
+                    <button className="sl-btn" onClick={()=>setConfirmLock(false)}>Cancel</button></> :
+                    <button className="sl-btn" onClick={()=>setConfirmLock(true)}>Lock library</button>}
+                </div>
+                <details className="sl-fold"><summary>Replace with local folder</summary><ImportButton importing={importing} onImport={doImport} /></details>
                 <div className="sl-controls">
                   <label className="sl-grow">
                     Search all source text
