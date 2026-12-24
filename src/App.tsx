@@ -1,3 +1,4 @@
+import { startSync } from '@/lib/progress-sync';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
@@ -222,3 +223,5 @@ function DeferredPersonalisation() {
     </Suspense>
   );
 }
+
+void startSync();

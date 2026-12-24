@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { disconnect, syncNow, snapshot, watch } from '@/lib/progress-sync';
 import { outline } from '@/data/study-outline';
 import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -67,6 +69,7 @@ function StateChip({ state }: { state: string }) {
 }
 
 export function StudyLibraryPage() {
+  const syncState=useSyncExternalStore(watch,snapshot);
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'Plan';
   const [library, setCatalog] = useState<Catalogue | null>(null);
@@ -85,10 +88,14 @@ export function StudyLibraryPage() {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
+    const refresh=()=>{setProgress(readProgress());setSettings(readPlanner())};
+    window.addEventListener('progress-received',refresh);
+    window.addEventListener('storage',refresh);
     loadCatalogue()
       .then(setCatalog)
       .catch((e) => { if (!e.message.startsWith('Import your personal library')) setError(e.message); })
       .finally(() => setLoading(false));
+    return ()=>{window.removeEventListener('progress-received',refresh);window.removeEventListener('storage',refresh)};
   }, []);
 
   const catalog: Catalogue | null = useMemo(() => library || (loading ? null : {
@@ -123,6 +130,7 @@ export function StudyLibraryPage() {
       const files=await downloadBooks(String(form.get('key')),setStage);
       const loaded=await importLibrary(files,form.has('keep'));
       setCatalog(loaded);
+      if(form.has('sync'))await syncNow(String(form.get('key')),form.has('keep'));
     } catch(e) {
       setError(e instanceof Error && e.message.startsWith('That library key') ? e.message :
         'Could not open the books. Check your connection and browser storage, then try again.');
@@ -131,6 +139,7 @@ export function StudyLibraryPage() {
 
   async function lock() {
     try {
+      await disconnect();
       await forgetBooks();
       if ('BroadcastChannel' in window) new BroadcastChannel('study-books').postMessage('locked');
       window.location.reload();
@@ -234,6 +243,7 @@ export function StudyLibraryPage() {
         ))}
       </nav>
 
+      {!document && <div className="sl-connect"><Link to="/settings#sync">Progress sync · {syncState.message} ↗</Link></div>}
       {error && (
         <p className="sl-alert" role="alert" data-va-skip>
           {error}
@@ -257,6 +267,8 @@ export function StudyLibraryPage() {
             <label>Library key<input required type="password" name="key" autoComplete="current-password" autoCapitalize="none" spellCheck={false} disabled={importing}/></label>
             <label className="book-keep"><input type="checkbox" name="keep" disabled={importing}/> Keep books offline on this trusted device</label>
             <p className="sl-muted">Anyone using this browser can read saved books. Leave unchecked to clear access on reload or tab close.</p>
+            <label className="book-keep"><input type="checkbox" defaultChecked name="sync" disabled={importing}/> Sync my progress with this key</label>
+            <p className="sl-muted">Keeping books offline also remembers sync access when enabled. Synced progress stays on this device.</p>
             <button type="submit" className="sl-btn sl-btn--primary" disabled={importing}>{stage || 'Unlock books'}</button>
           </form>
           <details className="sl-fold"><summary>Use a local folder instead</summary>
@@ -562,7 +574,7 @@ export function StudyLibraryPage() {
                   notes and diagrams. Extracted text is searchable but can lose layout.
                 </p>
                 <div className="sl-actions">
-                  {confirmLock ? <><p>Remove this subject’s books from this browser? Study progress and downloaded files stay on your device.</p>
+                  {confirmLock ? <><p>Disconnect progress sync and remove this subject’s books from this browser? Study progress and downloaded files stay on your device.</p>
                     <button className="sl-btn" onClick={lock}>Remove and lock</button>
                     <button className="sl-btn" onClick={()=>setConfirmLock(false)}>Cancel</button></> :
                     <button className="sl-btn" onClick={()=>setConfirmLock(true)}>Lock library</button>}

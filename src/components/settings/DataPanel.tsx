@@ -1,3 +1,4 @@
+import { disconnect } from '@/lib/progress-sync';
 import { useEffect, useRef, useState } from 'react';
 import {
   buildBackup, listSnapshots, parseBackup, requestPersistence, restoreBackup, restoreSnapshot, storageHealth,
@@ -78,6 +79,7 @@ export function DataPanel() {
 
   const doWipe = async () => {
     setBusy(true);
+    try { await disconnect(); } catch { setBusy(false);setMsg({tone:'bad',text:'Wait for sync to finish before clearing this device.'});return; }
     const n = wipeAllLocalData();
     await clearEvents();
     await idb.clear('backups');
@@ -100,7 +102,7 @@ export function DataPanel() {
     <section className="st-card st-card--wide" id="data" aria-labelledby="st-data-title">
       <header className="st-card__head">
         <h2 id="st-data-title">Your data</h2>
-        <p>Progress lives on this device. A backup file moves it to another browser or device, and a daily snapshot guards against a wiped browser.</p>
+        <p>Backups and daily snapshots stay on this device. Enable encrypted progress sync above to study across devices.</p>
       </header>
 
       <dl className="st-health">

@@ -1,3 +1,4 @@
+import { ProgressSync } from '@/components/ProgressSync';
 import { useEffect, useState } from 'react';
 import { HeroGold } from '@/components/Blocks';
 import {
@@ -57,11 +58,13 @@ export function SettingsPage() {
           <a href="#sitting">Sitting</a>
           <a href="#goal">Weekly goal</a>
           <a href="#display">Display</a>
+          <a href="#sync">Sync</a>
           <a href="#data">Your data</a>
         </nav>
       </header>
 
       <div className="st__grid">
+        <ProgressSync />
         <SittingPanel />
         <GoalPanel />
 
