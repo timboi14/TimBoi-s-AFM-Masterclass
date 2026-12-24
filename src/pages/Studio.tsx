@@ -14,13 +14,8 @@ import { MODULES, SUBJECT } from '@/data/curriculum';
 import { loadCatalogue, loadPages } from '@/lib/study-library';
 import { recordEvent } from '@/lib/db/events';
 
-type Turn = { who: string; text: string };
-const parts = (text: string) =>
-  text
-    .replace(/\s+/g, ' ')
-    .match(/.{1,620}(?:[.!?](?=\s|$)|\s|$)/g)
-    ?.map((x) => x.trim())
-    .filter(Boolean) || [];
+import { useHandsFree } from '@/lib/useHandsFree';
+import { parts, excerpts, type Turn } from '@/lib/spoken-text';
 const clock = (n: number) =>
   Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 const storage = 'tba_listen_' + SUBJECT;
@@ -38,6 +33,17 @@ const save = (patch: object) => {
     /* Playback can continue without storage. */
   }
 };
+const voices: Record<string, string> = {
+  Kore: 'Firm',
+  Puck: 'Upbeat',
+  Sulafat: 'Warm',
+  Charon: 'Informative',
+  Aoede: 'Breezy',
+  Gacrux: 'Mature',
+  Achernar: 'Soft',
+  Algieba: 'Smooth',
+};
+const tempos = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
 const speech = 'https://timboi14masterclass.vercel.app/api/speech';
 export function Studio() {
   const [params, setParams] = useSearchParams();
@@ -45,13 +51,20 @@ export function Studio() {
   const mod = MODULES[chapter] || MODULES[0],
     source = params.get('source'),
     page = Number(params.get('page') || 1);
-  const id = source ? source + '-' + page + '-' + params.get('end') : mod.id;
+  const practice = params.get('practice');
+  const id = practice
+    ? 'practice-' + practice
+    : source
+      ? source + '-' + page + '-' + params.get('end')
+      : mod.id;
   const [limit, showMore] = useState(100);
   const [title, setTitle] = useState(mod.title),
     [turns, setTurns] = useState<Turn[]>([]),
     [pos, setPos] = useState(0),
     [mode, setMode] = useState('Ready');
-  const [rate, speed] = useState(1),
+  const [prefs] = useState(() => saved().voices || {});
+  const [host, setHost] = useState<string>(prefs.host || 'Puck');
+  const [rate, speed] = useState<number>(prefs.speed || 1),
     [time, tick] = useState(0),
     [length, duration] = useState(0),
     [err, error] = useState(''),
@@ -60,7 +73,7 @@ export function Studio() {
   const [mark, bookmark] = useState<number | null>(null),
     [listening, mic] = useState(false),
     [thinking, busy] = useState(false),
-    [voice, choose] = useState('Kore');
+    [voice, choose] = useState<string>(prefs.tutor || 'Kore');
   const [direct, setDirect] = useState(false);
   const sound = useRef<HTMLAudioElement>(null),
     run = useRef(0),
@@ -69,13 +82,208 @@ export function Studio() {
   const cache = useRef(new Map<string, string>()),
     base = useRef<Turn[]>([]),
     resume = useRef(0),
-    activeRate = useRef(1),
+    activeRate = useRef(rate),
     reply = useRef(false),
     audioReq = useRef<AbortController | null>(null);
+
+  const roles = useRef({ host, tutor: voice });
+  roles.current = { host, tutor: voice };
+  const preview = useRef('');
+  const [shown, setShown] = useState('');
+  const [line, setLine] = useState('');
+  const voiceMenu = useRef<HTMLDetailsElement>(null);
+  function adjust(n: number) {
+    activeRate.current = n;
+    speed(n);
+    sound.current!.playbackRate = n;
+    save({ voices: { ...roles.current, speed: n } });
+  }
+  function selectVoice(role: string, value: string) {
+    if (playing || mode === 'Paused') {
+      hold();
+      setMode('Paused');
+    }
+    const other = role === 'host' ? 'tutor' : 'host';
+    const pair = { host, tutor: voice };
+    if (pair[other] === value) pair[other] = role === 'host' ? host : voice;
+    if (role === 'host') pair.host = value;
+    else pair.tutor = value;
+    setHost(pair.host);
+    choose(pair.tutor);
+    save({ voices: { ...pair, speed: rate } });
+  }
+  function sample(name: string) {
+    if (preview.current === name) {
+      stop();
+      setMode('Paused');
+      return;
+    }
+    hold();
+    resumeAfter.current = false;
+    void play(
+      0,
+      [
+        {
+          who: 'Sample',
+          text: 'Before we calculate, let’s ask what this decision means for the business.',
+        },
+      ],
+      true,
+      false,
+      0,
+      name,
+    );
+  }
+  const offset = useRef(0);
+  const resumeAfter = useRef(false);
+  const resumeAction = useRef(() => {});
+  const lessonIndex = useRef(0);
+  const [custom, setCustom] = useState('');
+  const [draft, setDraft] = useState('');
+  const [serial, setSerial] = useState(0);
+  const temporary = !!custom && !source && !practice;
+  const persist = (patch: object) => {
+    if (!temporary) save(patch);
+  };
+  function cancelCoach() {
+    controller.current?.abort();
+    busy(false);
+  }
+  function hold() {
+    const a = sound.current;
+    if (!reply.current && a?.src && a.readyState >= 1)
+      offset.current = a.currentTime;
+    cancelCoach();
+    stop();
+    setMode('Listening');
+  }
+  function continueLesson() {
+    cancelCoach();
+    resumeAfter.current = false;
+    void play(lessonIndex.current, turns, false, false, offset.current);
+  }
+  resumeAction.current = continueLesson;
+  const hands = useHandsFree({
+    error,
+    start() {
+      if (sound.current?.paused && mode !== 'Preparing voice…') toggle();
+    },
+    interrupt: hold,
+    command(text) {
+      const cmd = text
+        .toLowerCase()
+        .replace(/[.!?,]/g, '')
+        .trim();
+      if (
+        /^(stop listening|stop hands free|turn off hands free|stop)$/.test(cmd)
+      ) {
+        hands.disable();
+        setMode('Paused');
+        return;
+      }
+      if (/^(slower|slow down|faster|speed up|normal speed)$/.test(cmd)) {
+        const delta = cmd.startsWith('slow') ? -1 : 1;
+        adjust(
+          cmd === 'normal speed'
+            ? 1
+            : tempos[
+                Math.max(
+                  0,
+                  Math.min(
+                    tempos.length - 1,
+                    tempos.indexOf(activeRate.current) + delta,
+                  ),
+                )
+              ],
+        );
+        continueLesson();
+        return;
+      }
+      if (/^(rewind|go back ten seconds|go back 10 seconds)$/.test(cmd)) {
+        offset.current = Math.max(0, offset.current - 10);
+        continueLesson();
+        return;
+      }
+      if (/^(pause|wait|hold on)$/.test(cmd)) {
+        setMode('Paused');
+        return;
+      }
+      if (
+        /^(resume|go on|continue|play|carry on|resume lesson|cancel|never mind)$/.test(
+          cmd,
+        )
+      ) {
+        continueLesson();
+        return;
+      }
+      if (/^(repeat|repeat that|read that again|restart passage)$/.test(cmd)) {
+        void play(pos);
+        return;
+      }
+      if (/^(next|previous|back|next passage|previous passage)$/.test(cmd)) {
+        void play(
+          Math.max(
+            0,
+            Math.min(turns.length - 1, pos + (cmd.startsWith('next') ? 1 : -1)),
+          ),
+        );
+        return;
+      }
+      const jump = cmd.match(/^(?:read |go to )?(page|passage) (\d+)$/);
+      if (jump) {
+        const i =
+          jump[1] === 'page'
+            ? base.current.findIndex((t) => t.who === 'Page ' + jump[2])
+            : Number(jump[2]) - 1;
+        if (i < 0 || i >= (jump[1] === 'page' ? base.current : turns).length) {
+          error(
+            'That section is outside the selection. Say “Hey Tutor, resume”.',
+          );
+          return;
+        }
+        if (jump[1] === 'page') {
+          original(i);
+          return;
+        }
+        void play(i);
+        return;
+      }
+      if (
+        /^(read (the )?(whole |full )?(question|paper|text|original)|start over|read from the beginning)$/.test(
+          cmd,
+        )
+      ) {
+        original(0);
+        return;
+      }
+      if (
+        /^(make|create|start|play) (a |the )?podcast$/.test(cmd) &&
+        turns === base.current
+      ) {
+        void coach(true);
+        return;
+      }
+      resumeAfter.current = true;
+      void coach(false, text, true);
+    },
+  });
+  function original(i: number) {
+    cancelCoach();
+    stop();
+    persist({ [id]: { position: i } });
+    bookmark(null);
+    setTurns(base.current);
+    setPos(i);
+    void play(i, base.current);
+  }
   const pending = useRef(new Map<string, Promise<string>>());
   function clip(turn: Turn): Promise<string> {
     const speaker =
-      turn.who === 'Host' ? (voice === 'Puck' ? 'Aoede' : 'Puck') : voice;
+      turn.who === 'Sample'
+        ? preview.current
+        : turn.who === 'Host'
+          ? roles.current.host
+          : roles.current.tutor;
     const key = speaker + turn.text;
     const cached = cache.current.get(key);
     if (cached) return Promise.resolve(cached);
@@ -114,6 +322,9 @@ export function Studio() {
     return job;
   }
   function stop(advance = false) {
+    preview.current = '';
+    setShown('');
+    setLine('');
     run.current++;
     if (!advance) {
       audioReq.current?.abort();
@@ -141,6 +352,9 @@ export function Studio() {
     mic(false);
   }
   function reset() {
+    hands.disable();
+    resumeAfter.current = false;
+    offset.current = 0;
     stop();
     silence();
     controller.current?.abort();
@@ -169,7 +383,35 @@ export function Studio() {
         { who: 'Tutor', text: mod.answer },
         { who: 'Host', text: mod.prompts[1] },
       ];
-      if (source) {
+      if (temporary) {
+        content = parts(custom).map((text) => ({ who: 'Question', text }));
+        setTitle('Your question paper');
+      }
+      if (practice) {
+        const { PRACTICE_SETS } = await import('@/data/practice');
+        if (!alive) return;
+        const set = PRACTICE_SETS.find((s) => s.id === practice);
+        if (!set) throw Error('Open a valid practice question first.');
+        setTitle(set.club + ' · ' + set.topic);
+        content = [
+          { who: 'Background', text: set.background },
+          ...set.exhibits.map((e) => ({
+            who: 'Exhibit ' + e.number,
+            text: 'Exhibit ' + e.number + '. ' + e.title + '. ' + e.body,
+          })),
+          ...set.requirements.map((r, i) => ({
+            who: 'Requirement ' + (i + 1),
+            text:
+              'Requirement ' +
+              (i + 1) +
+              '. ' +
+              r.label +
+              '. ' +
+              r.marks +
+              ' marks.',
+          })),
+        ].flatMap((t) => parts(t.text).map((text) => ({ who: t.who, text })));
+      } else if (source) {
         const doc = (await loadCatalogue()).documents.find(
           (d) => d.id === source,
         );
@@ -190,17 +432,21 @@ export function Studio() {
       }
       if (!alive) return;
       base.current = content;
-      const state = saved()[id] || {};
+      const state =
+        temporary || params.has('original') ? {} : saved()[id] || {};
       const sequence = state.episode?.length ? state.episode : content;
       resume.current = state.originalPosition || 0;
       setTurns(sequence);
-      setPos(Math.min(sequence.length - 1, state.position || 0));
+      lessonIndex.current = Math.min(sequence.length - 1, state.position || 0);
+      setPos(lessonIndex.current);
       bookmark(state.bookmark ?? null);
     }
     load().catch((e) => {
       if (alive) error(e.message);
     });
     const halt = () => {
+      hands.disable();
+      cancelCoach();
       stop();
       silence();
     };
@@ -217,24 +463,32 @@ export function Studio() {
       for (const u of cache.current.values()) URL.revokeObjectURL(u);
       cache.current.clear();
     };
-  }, [id]);
+  }, [id, temporary, serial, params.get('original')]);
   function remember(i: number) {
-    save({ chapter, [id]: { ...saved()[id], position: i } });
+    persist({ chapter, [id]: { ...saved()[id], position: i } });
   }
   async function play(
     i: number,
     sequence = turns,
     answer = false,
     advance = false,
+    from = 0,
+    sampleName = '',
   ) {
     if (!sequence[i]) return;
     stop(advance);
+    preview.current = sampleName;
+    setShown(sampleName);
+    if (answer) setLine(sequence[i].text);
     silence();
     error('');
     const token = run.current;
     const a = sound.current!;
     reply.current = answer;
     if (!answer) {
+      lessonIndex.current = i;
+      offset.current = from;
+      resumeAfter.current = false;
       setPos(i);
       remember(i);
     }
@@ -243,12 +497,21 @@ export function Studio() {
       const url = await clip(sequence[i]);
       if (run.current !== token) return;
       a.src = url;
+      if (from > 0) a.currentTime = from;
       a.playbackRate = activeRate.current;
       a.onended = () => {
         if (run.current !== token) return;
         if (i + 1 < sequence.length) void play(i + 1, sequence, answer, true);
         else {
           stop();
+          if (sampleName) {
+            setMode('Paused');
+            return;
+          }
+          if (answer && resumeAfter.current && hands.active.current) {
+            resumeAction.current();
+            return;
+          }
           setMode(answer ? 'Answer finished' : 'Finished');
           if (!answer) {
             remember(0);
@@ -258,7 +521,9 @@ export function Studio() {
       };
       await a.play();
       if (run.current === token) {
-        setMode(answer ? 'Coach speaking' : 'Playing');
+        setMode(
+          sampleName ? 'Previewing' : answer ? 'Coach speaking' : 'Playing',
+        );
         if (sequence[i + 1]) void clip(sequence[i + 1]).catch(() => {});
       }
     } catch (e) {
@@ -291,9 +556,14 @@ export function Studio() {
         .catch(() => error('Try playing this passage again.'));
       return;
     }
+    if (mode === 'Paused') {
+      continueLesson();
+      return;
+    }
     void play(mode === 'Finished' ? 0 : pos);
   }
   function dictate() {
+    hands.disable();
     if (listening) {
       recognizer.current?.stop();
       return;
@@ -341,20 +611,19 @@ export function Studio() {
       error('Could not start dictation.');
     }
   }
-  async function coach(episode: boolean, spoken = ask) {
-    if (thinking || (!episode && !spoken.trim())) return;
+  async function coach(episode: boolean, spoken = ask, voiceRequest = false) {
+    if ((!voiceRequest && thinking) || (!episode && !spoken.trim())) return;
     silence();
     stop();
     error('');
     busy(true);
     const c = new AbortController();
     controller.current = c;
-    const context = episode ? base.current : turns;
-    const excerpt = context
-      .slice(Math.max(0, pos - 2), pos + 9)
-      .map((t) => t.text)
-      .join(' ')
-      .slice(0, 6500);
+    const excerpt = excerpts(
+      base.current,
+      turns === base.current ? pos : resume.current,
+      episode ? '' : spoken,
+    );
     try {
       const r = await fetch('/api/coach', {
         method: 'POST',
@@ -368,7 +637,9 @@ export function Studio() {
           partRequirement: episode
             ? 'Make a discussion of this section.'
             : JSON.stringify({
-                history: chat.slice(-6),
+                history: chat
+                  .slice(-6)
+                  .map((t) => ({ ...t, text: t.text.slice(0, 500) })),
                 current: turns[pos],
                 question: spoken.slice(0, 1600),
               }),
@@ -396,7 +667,9 @@ export function Studio() {
         if (script.length < 2)
           throw Error('The coach did not return a dialogue. Please retry.');
         resume.current = pos;
-        save({ [id]: { episode: script, originalPosition: pos, position: 0 } });
+        persist({
+          [id]: { episode: script, originalPosition: pos, position: 0 },
+        });
         bookmark(null);
         setTurns(script);
         setPos(0);
@@ -423,29 +696,77 @@ export function Studio() {
   const current = turns[pos],
     playing =
       mode === 'Playing' ||
+      mode === 'Previewing' ||
       mode === 'Coach speaking' ||
       mode === 'Preparing voice…';
   return (
     <section className="studio">
-      <div className="ac-line">
-        <label>
-          Choose a chapter
-          <select
-            value={source ? 'source' : chapter}
-            onChange={(e) => {
-              setParams({ tab: 'listen', chapter: e.target.value });
-            }}
-          >
-            {source && <option value="source">Selected pages</option>}
-            {MODULES.map((m, i) => (
-              <option key={m.id} value={i}>
-                {i + 1}. {m.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Link to="/study-room?tab=Sources">Listen from a book ↗</Link>
-      </div>
+      <details className="source-pick ac-box">
+        <summary>Change chapter · Open book · Paste question</summary>
+        <div className="ac-line">
+          <label>
+            Choose a chapter
+            <select
+              value={source || practice || temporary ? 'source' : chapter}
+              onChange={(e) => {
+                setCustom('');
+                setParams({ tab: 'listen', chapter: e.target.value });
+              }}
+            >
+              {(source || practice || temporary) && (
+                <option value="source">
+                  {temporary
+                    ? 'Pasted paper'
+                    : practice
+                      ? 'Practice question'
+                      : 'Selected pages'}
+                </option>
+              )}
+              {MODULES.map((m, i) => (
+                <option key={m.id} value={i}>
+                  {i + 1}. {m.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Link to="/study-room?tab=Sources">Listen from a book ↗</Link>
+        </div>
+        <details className="ac-box">
+          <summary>Read a long question or pasted text</summary>
+          <p>
+            Paste the complete paper, including exhibits and requirements. This
+            copy stays in this tab. Playback sends passages to Google. Asking a
+            question shares relevant extracts with DeepSeek.
+          </p>
+          <textarea
+            aria-label="Question paper text"
+            placeholder="Paste your question here…"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="ac-line">
+            <button
+              disabled={!draft.trim()}
+              onClick={(e) => {
+                setCustom(draft);
+                setSerial((x) => x + 1);
+                setParams({ tab: 'listen' });
+                e.currentTarget.closest('details')!.open = false;
+              }}
+            >
+              Load text
+            </button>
+            <button
+              onClick={() => {
+                setCustom('');
+                setDraft('');
+              }}
+            >
+              Clear text
+            </button>
+          </div>
+        </details>
+      </details>
       <div className="studio-grid">
         <div>
           <div className="ac-player">
@@ -453,6 +774,17 @@ export function Studio() {
               <Headphones size={16} /> {SUBJECT} · {mode}
             </small>
             <h2>{title}</h2>
+            <div className="speaker-line">
+              <span>
+                {shown ? 'Preview' : line ? 'Tutor' : current?.who || 'Lesson'}
+              </span>
+              {shown || (!line && current?.who === 'Host' ? host : voice)} ·{' '}
+              {
+                voices[
+                  shown || (!line && current?.who === 'Host' ? host : voice)
+                ]
+              }
+            </div>
             <div className="ac-wave" aria-hidden>
               {Array.from({ length: 60 }, (_, i) => (
                 <i
@@ -501,12 +833,32 @@ export function Studio() {
                 <SkipBack />
               </button>
               <button
+                className="jump"
+                aria-label="Rewind 10 seconds"
+                disabled={!length}
+                onClick={() => {
+                  sound.current!.currentTime = Math.max(0, time - 10);
+                }}
+              >
+                −10
+              </button>
+              <button
                 aria-label={playing ? 'Pause' : 'Play'}
                 className="play"
                 disabled={!current}
                 onClick={toggle}
               >
                 {playing ? <Pause /> : <Play />}
+              </button>
+              <button
+                className="jump"
+                aria-label="Forward 10 seconds"
+                disabled={!length}
+                onClick={() => {
+                  sound.current!.currentTime = Math.min(length, time + 10);
+                }}
+              >
+                +10
               </button>
               <button
                 aria-label="Next passage"
@@ -521,40 +873,119 @@ export function Studio() {
                 aria-label="Playback speed"
                 value={rate}
                 onChange={(e) => {
-                  activeRate.current = Number(e.target.value);
-                  speed(activeRate.current);
-                  sound.current!.playbackRate = activeRate.current;
+                  adjust(Number(e.target.value));
                 }}
               >
-                {[0.75, 1, 1.15, 1.25, 1.5, 1.75, 2].map((n) => (
+                {tempos.map((n) => (
                   <option key={n} value={n}>
                     {n}×
                   </option>
                 ))}
               </select>
-              <select
-                aria-label="Tutor voice"
-                value={voice}
-                onChange={(e) => {
-                  choose(e.target.value);
-                  stop();
+              <button
+                onClick={() => {
+                  const d = voiceMenu.current!;
+                  d.open = !d.open;
+                  if (d.open) d.scrollIntoView({ block: 'center' });
                 }}
               >
-                {['Kore', 'Aoede', 'Charon', 'Puck'].map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
+                Voices
+              </button>
               <button
                 disabled={!current}
                 onClick={() => {
                   bookmark(pos);
-                  save({ [id]: { ...saved()[id], bookmark: pos } });
+                  persist({ [id]: { ...saved()[id], bookmark: pos } });
                 }}
               >
                 <Bookmark size={16} /> Save spot
               </button>
             </div>
+            <section className="hands-panel">
+              <div className="ac-line">
+                <button
+                  className="hands-button"
+                  aria-pressed={!!hands.status}
+                  disabled={
+                    !current || (!hands.status && (thinking || listening))
+                  }
+                  onClick={() => {
+                    if (hands.active.current) {
+                      hands.disable();
+                      if (mode === 'Listening') setMode('Paused');
+                    } else {
+                      error('');
+                      hands.enable();
+                    }
+                  }}
+                >
+                  <Mic size={17} />
+                  {hands.status ? 'Stop hands-free' : 'Start hands-free'}
+                </button>
+                <strong role="status">
+                  {hands.status || 'Say “Hey Tutor”'}
+                </strong>
+              </div>
+              <p>
+                Say <b>“Hey Tutor, explain that”</b> or ask your own question.
+                The lesson resumes after the answer. Say “Hey Tutor” before each
+                command or follow-up.
+              </p>
+              <details>
+                <summary>Voice commands &amp; microphone privacy</summary>
+                <p>
+                  Try “pause”, “resume”, “slower”, “faster”, “rewind”, “repeat”,
+                  “next passage”, “read the whole question”, “read page 12”,
+                  “create a podcast” or “stop listening”. Use headphones and
+                  keep this tab visible. Your browser’s speech service processes
+                  microphone audio while enabled. Switching tabs turns listening
+                  off.
+                </p>
+              </details>
+            </section>
           </div>
+          {err && <p role="alert">{err}</p>}
+          <details ref={voiceMenu} className="voice-menu ac-box">
+            <summary>
+              Voice studio · {voice} &amp; {host}
+            </summary>
+            <p>
+              Choose a narrator for readings and explanations, then a second
+              voice for podcast questions. Preview the same line to compare
+              them.
+            </p>
+            {['Tutor', 'Host'].map((role, i) => (
+              <div className="voice-row" key={role}>
+                <label>
+                  {i ? 'Podcast host' : 'Tutor & narrator'}
+                  <select
+                    aria-label={role + ' voice'}
+                    value={i ? host : voice}
+                    onChange={(e) =>
+                      selectVoice(role.toLowerCase(), e.target.value)
+                    }
+                  >
+                    {Object.entries(voices).map(([n, t]) => (
+                      <option key={n} value={n}>
+                        {n} · {t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={thinking || listening}
+                  onClick={() => sample(i ? host : voice)}
+                >
+                  {shown === (i ? host : voice) ? 'Stop' : 'Preview'}
+                </button>
+              </div>
+            ))}
+            <p>
+              Previews use Google speech. Choosing the other speaker’s voice
+              swaps the pair.
+            </p>
+          </details>
           <div className="ac-line">
             {turns === base.current ? (
               <button
@@ -566,8 +997,11 @@ export function Studio() {
             ) : (
               <button
                 onClick={() => {
+                  cancelCoach();
                   stop();
-                  save({ [id]: { position: resume.current } });
+                  lessonIndex.current = resume.current;
+                  offset.current = 0;
+                  persist({ [id]: { position: resume.current } });
                   bookmark(null);
                   setTurns(base.current);
                   setPos(resume.current);
@@ -582,20 +1016,38 @@ export function Studio() {
           </div>
           <p>
             Playback sends the spoken passage to Google. Podcasts and questions
-            send the current excerpt and conversation to DeepSeek. Dictation
-            uses your browser’s speech service. Check AI explanations against
-            the original.
+            send relevant source extracts and conversation to DeepSeek.
+            Dictation uses your browser’s speech service. Check AI explanations
+            against the original.
           </p>
         </div>
         <div className="ac-box">
-          <small>{current?.who} · Now reading</small>
-          <p className="spoken">{current?.text}</p>
+          <small>
+            {line
+              ? shown
+                ? 'Voice preview'
+                : 'Tutor · Answer'
+              : (current?.who || 'Lesson') + ' · Now reading'}
+          </small>
+          <p className="spoken">{line || current?.text}</p>
           <h2>Ask your tutor</h2>
-          {chat.map((t, i) => (
-            <p key={i}>
-              <b>{t.who}</b> {t.text}
-            </p>
-          ))}
+          <p>
+            I can search the text of this selection, including the original
+            behind a podcast. Ask about an exhibit, a page or a calculation.
+          </p>
+          <div
+            className="chat-log"
+            ref={(el) => {
+              if (el) el.scrollTop = el.scrollHeight;
+            }}
+          >
+            {' '}
+            {chat.map((t, i) => (
+              <p key={i}>
+                <b>{t.who}</b> {t.text}
+              </p>
+            ))}
+          </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input
               style={{ width: 'auto' }}
@@ -638,9 +1090,9 @@ export function Studio() {
             )}
           </div>
           {thinking && <p role="status">Your tutor is preparing a response…</p>}
-          {err && <p role="alert">{err}</p>}
+
           {chat.length > 0 && (
-            <button onClick={() => play(pos)}>Resume lesson</button>
+            <button onClick={continueLesson}>Resume lesson</button>
           )}
         </div>
       </div>

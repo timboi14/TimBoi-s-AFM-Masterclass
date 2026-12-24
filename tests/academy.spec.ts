@@ -1,46 +1,188 @@
 import { test, expect } from '@playwright/test';
 
-test('combined calendar, paper switch, dictation and podcast resume', async ({ page }) => {
+test('combined calendar, paper switch, dictation and podcast resume', async ({
+  page,
+}) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     (window as any).SpeechRecognition = class {
       onresult!: (e: unknown) => void;
       start() {
-        this.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Explain this example' } }] });
+        this.onresult({
+          resultIndex: 0,
+          results: [
+            { isFinal: true, 0: { transcript: 'Explain this example' } },
+          ],
+        });
       }
       abort() {}
     };
   });
-  await page.route('**/api/speech', route => route.fulfill({ status: 429, headers: { 'Access-Control-Allow-Origin': '*' } }));
-  await page.route('**/api/coach', route => route.fulfill({
-    body: route.request().postDataJSON().studio === 'episode'
-      ? 'Host: Ready?\nTutor: Start with the decision.'
-      : 'Compare the two options.'
-  }));
+  await page.route('**/api/speech', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  );
+  await page.route('**/api/coach', (route) =>
+    route.fulfill({
+      body:
+        route.request().postDataJSON().studio === 'episode'
+          ? 'Host: Ready?\nTutor: Start with the decision.'
+          : 'Compare the two options.',
+    }),
+  );
   await page.goto('/academy');
   await page.locator('.ac-day').first().waitFor({ timeout: 60000 });
   await expect(page.locator('.ac-day')).toHaveCount(7);
   const switcher = page.locator('.academy-switch');
-  const target = (await switcher.textContent())?.includes('APM') ? 'apm-masterclass' : 'timboi14masterclass';
-  await expect(switcher).toHaveAttribute('href', 'https://' + target + '.vercel.app/');
+  const target = (await switcher.textContent())?.includes('APM')
+    ? 'apm-masterclass'
+    : 'timboi14masterclass';
+  await expect(switcher).toHaveAttribute(
+    'href',
+    'https://' + target + '.vercel.app/',
+  );
   const download = page.waitForEvent('download');
   await page.getByText('Both calendars').click();
   const ics = await (await download).createReadStream();
   let calendar = '';
   for await (const chunk of ics) calendar += chunk;
-  for (const paper of ['AFM', 'APM']) expect(calendar).toContain('UID:' + paper + '-');
+  for (const paper of ['AFM', 'APM'])
+    expect(calendar).toContain('UID:' + paper + '-');
   await page.locator('.ac nav').getByText('Progress').click();
   await page.locator('.ac nav').getByText('Listen & ask').click();
   await page.getByLabel('Send automatically', { exact: false }).check();
   await page.getByText('Dictate', { exact: true }).click();
-  await expect(page.getByText(/Compare the two options/)).toBeVisible();
+  await expect(page.locator('.chat-log').getByText(/Compare the two options/)).toBeVisible();
   await page.getByText('Create two-host podcast').click();
   await page.getByText('Back to original').waitFor();
   await page.getByLabel('Next passage').click();
   await page.reload();
-  await expect(page.getByText('Passage 2 of 2')).toBeVisible({timeout: 30000});
+  await expect(page.getByText('Passage 2 of 2')).toBeVisible({
+    timeout: 30000,
+  });
   await page.getByText('Back to original').click();
   await expect(page.getByText('Passage 1 of 5')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBe(0);
+});
+
+test('voice interruption, follow-up, timed resume, and full text context', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    (window as any).SpeechRecognition = class {
+      onstart!: () => void;
+      start() {
+        (window as any).rec = this;
+        this.onstart();
+      }
+      abort() {
+        (window as any).rec = null;
+      }
+    };
+    const audio = HTMLMediaElement.prototype;
+    Object.defineProperty(audio, 'readyState', { get: () => 4 });
+    Object.defineProperty(audio, 'paused', {
+      get() {
+        return !this.live;
+      },
+    });
+    Object.defineProperty(audio, 'currentTime', {
+      get() {
+        return this.at || 0;
+      },
+      set(t) {
+        this.at = t;
+      },
+    });
+    audio.play = async function () {
+      (this as any).live = true;
+    };
+    audio.pause = function () {
+      (this as any).live = false;
+    };
+    audio.load = function () {
+      this.currentTime = 0;
+    };
+  });
+  const say = (text: string, final = true) =>
+    page.evaluate(
+      ({ text, final }) =>
+        (window as any).rec.onresult({
+          resultIndex: 0,
+          results: [{ isFinal: final, 0: { transcript: text } }],
+        }),
+      { text, final },
+    );
+  const requests: any[] = [];
+  await page.route('**/api/speech', (r) =>
+    r.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: 'mock',
+    }),
+  );
+  await page.route('**/api/coach', (r) => {
+    const req = r.request().postDataJSON();
+    requests.push(req);
+    return r.fulfill({
+      body:
+        req.studio === 'episode'
+          ? 'Host: First point.\nTutor: Second point.'
+          : 'Explanation ' + requests.length,
+    });
+  });
+  await page.goto('/academy?tab=listen');
+  await page.locator('.source-pick > summary').click({ timeout: 45000 });
+  await page
+    .getByText('Read a long question or pasted text')
+    .click({ timeout: 45000 });
+  const paper =
+    'Start here. ' +
+    'Evaluate the business. '.repeat(600) +
+    'The cobalt margin is 23 percent. End.';
+  await page.getByRole('textbox', { name: 'Question paper text' }).fill(paper);
+  await page.getByText('Load text', { exact: true }).click();
+  await expect(page.locator('.spoken')).toContainText('Start here');
+  const transcript = await page.locator('.transcript').allTextContents();
+  expect(transcript.map((s) => s.split(' — ')[1]).join(' ')).toBe(paper);
+  await page.getByText('Create two-host podcast').click();
+  await page.getByText('Back to original').waitFor();
+  await page.getByText('Start hands-free', { exact: true }).click();
+  const a = page.locator('.studio audio');
+  await a.evaluate((e: HTMLAudioElement) => (e.currentTime = 12.5));
+  await say('An unrelated phrase');
+  await say('Hey tutor', false);
+  await expect
+    .poll(() => a.evaluate((e: HTMLAudioElement) => e.paused))
+    .toBe(true);
+  await say('Hey tutor what is the cobalt margin?');
+  await expect(page.locator('.ac-player small')).toContainText(
+    'Coach speaking',
+  );
+  expect(requests[1].paperContext).toContain('23 percent');
+  await say('Hey Tutor');
+  await say('Why is it important?');
+  await expect(page.locator('.chat-log').getByText(/Explanation 3/)).toBeVisible();
+  expect(requests[2].partRequirement).toContain('Explanation 2');
+  await expect(page.locator('.ac-player small')).toContainText(
+    'Coach speaking',
+  );
+  await a.evaluate((e) => e.dispatchEvent(new Event('ended')));
+  await expect(page.locator('.ac-player small')).toContainText('Playing');
+  expect(await a.evaluate((e: HTMLAudioElement) => e.currentTime)).toBe(12.5);
+  await say('Hey Tutor read the whole question');
+  await expect(page.locator('.spoken')).toContainText('Start here');
+  await say('Hey Tutor stop listening');
+  await expect(
+    page.getByText('Start hands-free', { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => !!(window as any).rec)).toBe(false);
+  expect(requests).toHaveLength(3);
 });

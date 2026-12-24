@@ -3,7 +3,7 @@
  * best-effort otherwise, so losing the quota store throttles speech instead of disabling it.
  */
 export const config = { runtime: 'edge' };
-const VOICES = ['Kore', 'Puck', 'Charon', 'Aoede'];
+const VOICES = ['Kore', 'Puck', 'Charon', 'Aoede', 'Sulafat', 'Gacrux', 'Achernar', 'Algieba'];
 const DURABLE_IP = 100000, DURABLE_GLOBAL = 250000;
 // Best-effort counters live in a single edge isolate and reset when it recycles, so they sit
 // well below the durable limits to bound spend across however many isolates are warm.

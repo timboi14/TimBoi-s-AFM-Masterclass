@@ -170,12 +170,13 @@ export function Academy() {
     }
   }
   return (
-    <div className="ac" data-va-skip>
+    <div className={tab === 'listen' ? 'ac studio-page' : 'ac'} data-va-skip>
       <header>
         <div>
           <small>ACCA / March 2027</small>
           <h1>
-            Both papers<span>.</span>
+            {tab === 'listen' ? 'Listening room' : 'Both papers'}
+            <span>.</span>
           </h1>
         </div>
         <a href={sites[other] + '/academy?tab=' + tab}>

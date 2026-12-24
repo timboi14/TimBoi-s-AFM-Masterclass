@@ -319,3 +319,209 @@ header .academy-switch {
     padding: 10px;
   }
 }
+.ac .hands-panel {
+  margin: 16px 0;
+  padding: 18px;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #0a1b34, #114e4a);
+  color: white;
+}
+.ac .hands-panel p {
+  margin: 10px 0;
+  font-size: 14px;
+  color: #e2f2f3;
+}
+.ac .hands-panel strong,
+.ac .hands-panel summary {
+  color: #a1f3cf;
+  font-size: 14px;
+}
+.ac .hands-button {
+  background: #ffdb65;
+  color: #0b2036;
+  border: 0;
+}
+.ac .hands-button[aria-pressed='true'] {
+  background: #a1f3cf;
+}
+.studio-page header h1 {
+  font-size: clamp(32px, 4vw, 56px);
+}
+.studio-page header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.studio-page .source-pick,
+.voice-menu.ac-box {
+  padding: 16px 20px;
+  border-radius: 15px;
+}
+.studio-page .ac-player {
+  background:
+    radial-gradient(ellipse at 96% 2%, #14605b, transparent 62%),
+    linear-gradient(147deg, #0d253d, #08162b 70%);
+  box-shadow: 0 18px 34px -20px #10344c90;
+}
+.studio-page .ac-player h2 {
+  font-size: clamp(23px, 2.3vw, 34px);
+  margin: 14px 0;
+  line-height: 1.2;
+}
+.speaker-line {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: #f2f9ff;
+}
+.speaker-line span {
+  background: #ffffff19;
+  padding: 4px 10px;
+  border-radius: 20px;
+  color: #a5f8dc;
+}
+.studio-page .ac-wave {
+  height: 58px;
+  margin: 16px 0 0;
+}
+.studio-page .ac-player .ac-line {
+  margin: 6px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-page .controls {
+  justify-content: space-evenly;
+  gap: 0;
+  margin: 12px 0 20px;
+  flex-wrap: nowrap;
+}
+.studio-page .controls button:not(.play) {
+  padding: 10px;
+  min-width: 40px;
+  min-height: 44px;
+}
+.studio-page .controls .jump {
+  font-variant-numeric: tabular-nums;
+  color: #c9e2eb;
+}
+.studio-page .ac-player .ac-line :is(button, select):not(.hands-button) {
+  background: #ffffff10;
+  color: #fff;
+  border: 1px solid #ffffff33;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+.studio-page .ac-player option {
+  background: #092034;
+  color: white;
+}
+.studio-page .hands-panel {
+  border-top: 1px solid #ffffff24;
+  border-radius: 0;
+  padding: 14px 0 0;
+  background: none;
+  margin: 18px 0 0;
+}
+.studio-page .hands-panel p {
+  font-size: 13px;
+}
+.studio-page .hands-panel summary {
+  font-size: 13px;
+}
+.studio-page .hands-panel .hands-button {
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.studio-page .hands-button[aria-pressed='true'] {
+  background: #85f3cf;
+  color: #09243a;
+}
+.voice-menu {
+  margin-top: 16px;
+}
+.voice-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.voice-row label {
+  flex: 1;
+  margin: 0;
+}
+.voice-menu p {
+  font-size: 14px;
+}
+.studio-page .chat-log {
+  max-height: 300px;
+  overflow: auto;
+}
+.studio-page .chat-log p {
+  background: #13876210;
+  padding: 12px 16px;
+  border-radius: 16px;
+}
+.studio-page .chat-log b {
+  display: block;
+  color: var(--primary-dark);
+  font-size: 13px;
+}
+.studio-page .spoken {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+}
+body:has(.studio-page) .va-ui {
+  display: none;
+}
+@media (max-width: 620px) {
+  .studio-page header small {
+    display: none;
+  }
+  .studio-page header h1 {
+    font-size: 27px;
+  }
+  .studio-page header a {
+    font-size: 12px;
+    padding: 9px;
+  }
+  .studio-page nav {
+    margin: 10px 0 12px;
+  }
+  .studio-page .source-pick {
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+  .studio-grid {
+    margin: 12px 0;
+  }
+  .studio-page .ac-player {
+    padding: 16px;
+  }
+  .studio-page .ac-player h2 {
+    font-size: 21px;
+    margin: 10px 0;
+  }
+  .studio-page .ac-wave {
+    height: 40px;
+    margin: 9px 0 0;
+  }
+  .studio-page .controls .play {
+    width: 54px;
+    height: 54px;
+  }
+  .studio-page .hands-panel .hands-button {
+    padding: 11px;
+    font-size: 13px;
+  }
+  .studio-page .hands-panel strong {
+    font-size: 12px;
+  }
+  .studio-page .ac-player .ac-line :is(button, select):not(.hands-button) {
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+}

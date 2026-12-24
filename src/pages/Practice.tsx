@@ -206,6 +206,7 @@ function ExamSimulator({ set }: { set: PracticeSet }) {
         </div>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
+          <Link target="_blank" rel="noopener noreferrer" className="btn-outline" to={`/academy?tab=listen&practice=${set.id}`}>Listen to question ↗</Link>
           <ToolBtn icon="fa-folder-open" label="Exhibits" active={openPanels.exhibits} onClick={() => togglePanel('exhibits')} />
           <ToolBtn icon="fa-pen-to-square" label="Word Processor" active={openPanels.word} onClick={() => togglePanel('word')} />
           <ToolBtn icon="fa-table-cells" label="Spreadsheet" active={openPanels.sheet} onClick={() => togglePanel('sheet')} />

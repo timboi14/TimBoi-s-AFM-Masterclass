@@ -818,7 +818,8 @@ function SourceWorkspace({
         <p className="sl-eyebrow">
           {doc.title} · {task ? `physical PDF pages ${task.start}–${task.end}` : `${doc.pages} pages / slides / sheets`}
         </p>
-        <Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${page}&end=${upper}`}>Listen to these pages →</Link>
+        <Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${page}&end=${upper}`}>Listen from here →</Link>
+        {task?.kind==='practice'&&<Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${task.start}&end=${task.end}&original=1`}>Read full question aloud</Link>}
         <h1 className="sl-workspace__title">{task?.title || doc.title}</h1>
         {doc.note && <p className="sl-muted">{doc.note}</p>}
         {task?.caution && <p className="sl-alert">{task.caution}</p>}
