@@ -55,7 +55,9 @@ test('combined calendar, paper switch, dictation and podcast resume', async ({
   await page.locator('.ac nav').getByText('Listen & ask').click();
   await page.getByLabel('Send automatically', { exact: false }).check();
   await page.getByText('Dictate', { exact: true }).click();
-  await expect(page.locator('.chat-log').getByText(/Compare the two options/)).toBeVisible();
+  await expect(
+    page.locator('.chat-log').getByText(/Compare the two options/),
+  ).toBeVisible();
   await page.getByText('Create two-host podcast').click();
   await page.getByText('Back to original').waitFor();
   await page.getByLabel('Next passage').click();
@@ -121,6 +123,11 @@ test('voice interruption, follow-up, timed resume, and full text context', async
         }),
       { text, final },
     );
+  const said: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().endsWith('/api/speech') && req.method() === 'POST')
+      said.push(req.postDataJSON().text);
+  });
   const requests: any[] = [];
   await page.route('**/api/speech', (r) =>
     r.fulfill({
@@ -169,7 +176,9 @@ test('voice interruption, follow-up, timed resume, and full text context', async
   expect(requests[1].paperContext).toContain('23 percent');
   await say('Hey Tutor');
   await say('Why is it important?');
-  await expect(page.locator('.chat-log').getByText(/Explanation 3/)).toBeVisible();
+  await expect(
+    page.locator('.chat-log').getByText(/Explanation 3/),
+  ).toBeVisible();
   expect(requests[2].partRequirement).toContain('Explanation 2');
   await expect(page.locator('.ac-player small')).toContainText(
     'Coach speaking',
@@ -185,4 +194,36 @@ test('voice interruption, follow-up, timed resume, and full text context', async
   ).toBeVisible();
   expect(await page.evaluate(() => !!(window as any).rec)).toBe(false);
   expect(requests).toHaveLength(3);
+  await page.getByText('Read a long question or pasted text').click();
+  await page
+    .getByRole('textbox', { name: 'Question paper text' })
+    .fill(
+      'KAPLAN PUBLISHING 12\nDemand fell. Revenue growth slowed.\nYear | Sales | Costs\n2025 | 330 | 180\n2026 | 290 | 150\nRequired: Evaluate margins. (6 marks)',
+    );
+  await page.getByText('Load text', { exact: true }).click();
+  const spoken = page.locator('.spoken');
+  await expect(spoken).toContainText('Demand fell.');
+  await expect(spoken).not.toContainText('KAPLAN');
+  await expect(spoken).not.toContainText('330');
+  await page.getByText('Start hands-free', { exact: true }).click();
+  await spoken.getByText('Revenue', { exact: true }).click();
+  await say('Hey Tutor read from this word');
+  await expect
+    .poll(() => said.some((x) => x.startsWith('Revenue growth')))
+    .toBe(true);
+  await say('Hey Tutor read from evaluate margins');
+  await expect
+    .poll(() => said.some((x) => x.startsWith('Evaluate margins.')))
+    .toBe(true);
+  await expect(page.locator('.ac-player small')).toContainText('Playing');
+  const guide = requests.find((r) => r.studio === 'guide');
+  expect(guide.paperContext).toContain('330');
+  expect(guide.paperContext).toContain('Evaluate margins');
+  await a.evaluate((e) => e.dispatchEvent(new Event('ended')));
+  await expect(page.locator('.spoken')).toContainText('Explanation 4');
+  await expect(page.locator('.ac-player small')).toContainText(
+    'Coach speaking',
+  );
+  await a.evaluate((e) => e.dispatchEvent(new Event('ended')));
+  await expect(page.locator('.ac-player small')).toContainText('Finished');
 });

@@ -70,7 +70,7 @@ async function speak(req: Request): Promise<Response> {
   try {
     const res=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {method:'POST',signal:AbortSignal.timeout(55000),headers:{'x-goog-api-key':key,'content-type':'application/json'},body:JSON.stringify({
       model:process.env.GEMINI_TTS_MODEL||'gemini-3.1-flash-tts-preview',
-      input:'Read the following text exactly, in a calm, natural, clear teaching voice. Do not add commentary.\n\n'+body.text,
+      input:'Read only the supplied passage verbatim as a continuous ACCA lesson. Speak clearly and conversationally. Group ideas into natural phrases, briefly pause before requirements, and give numbers, units and percentages room to register. No introductions, explanations, sound effects or extra words.\n\n'+body.text,
       response_format:{type:'audio'},generation_config:{speech_config:[{voice:body.voice}]},store:false
     })});
     if(!res.ok) {console.warn('[speech] provider status',res.status);return reply('Google speech could not generate audio. Choose a browser voice or try again.',502);}

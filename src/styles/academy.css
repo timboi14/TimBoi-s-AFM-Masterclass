@@ -525,3 +525,59 @@ body:has(.studio-page) .va-ui {
     font-size: 13px;
   }
 }
+.exam-guide,
+.word-panel {
+  margin: 14px 0 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(15, 152, 110, 0.065);
+  border: 1px solid rgba(15, 152, 110, 0.22);
+}
+.exam-guide .ac-line,
+.word-panel label {
+  margin: 0;
+}
+.ac .exam-guide p,
+.ac .word-panel p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 9px 0 0;
+}
+.guide-toggle,
+.word-panel form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ac .guide-toggle button,
+.ac .word-panel button {
+  font-size: 13px;
+  padding: 10px 13px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.ac .word-panel input {
+  flex: 1;
+  min-width: min(190px, 100%);
+  width: 100%;
+}
+.ac [data-word] {
+  cursor: pointer;
+  border-radius: 4px;
+}
+.ac [data-word]:hover,
+.ac .word-picked {
+  background: #ffe393;
+  color: #10243c;
+  box-shadow: 0 0 0 2px #ffe393;
+}
+.word-panel pre {
+  font: 13px/1.55 monospace;
+  max-height: 220px;
+  overflow: auto;
+}
+.word-panel details,
+.exam-guide details {
+  margin-top: 10px;
+}

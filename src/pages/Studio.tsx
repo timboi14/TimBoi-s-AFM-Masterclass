@@ -15,7 +15,15 @@ import { loadCatalogue, loadPages } from '@/lib/study-library';
 import { recordEvent } from '@/lib/db/events';
 
 import { useHandsFree } from '@/lib/useHandsFree';
-import { parts, excerpts, type Turn } from '@/lib/spoken-text';
+import {
+  parts,
+  excerpts,
+  readingTurns,
+  locate,
+  words,
+  examContext,
+  type Turn,
+} from '@/lib/spoken-text';
 const clock = (n: number) =>
   Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 const storage = 'tba_listen_' + SUBJECT;
@@ -64,7 +72,7 @@ export function Studio() {
     [mode, setMode] = useState('Ready');
   const [prefs] = useState(() => saved().voices || {});
   const [host, setHost] = useState<string>(prefs.host || 'Puck');
-  const [rate, speed] = useState<number>(prefs.speed || 1),
+  const [rate, speed] = useState<number>(prefs.speed || 0.9),
     [time, tick] = useState(0),
     [length, duration] = useState(0),
     [err, error] = useState(''),
@@ -149,8 +157,97 @@ export function Studio() {
     controller.current?.abort();
     busy(false);
   }
+
+  const [chosen, pick] = useState<{ i: number; at: number } | null>(null);
+  const [awaitWord, waiting] = useState(false);
+  const [guided, setGuided] = useState<boolean>(() => saved().guided !== false);
+  const guidedOn = useRef(guided);
+  const startAt = useRef(0);
+  const sectionStart = useRef(0);
+  const guideRequest = useRef<AbortController | null>(null);
+  const [note, setNote] = useState('');
+  const [guideError, setGuideError] = useState('');
+  const [insight, showInsight] = useState(false);
+  const notes = useRef(new Map<string, string>());
+  const finishGuide = useRef<null | (() => void)>(null);
+  function guideSwitch(value: boolean) {
+    guidedOn.current = value;
+    setGuided(value);
+    save({ guided: value });
+    setGuideError('');
+    if (!value) guideRequest.current?.abort();
+  }
+  function readFrom(target?: { i: number; at: number }) {
+    if (!target) {
+      hold();
+      waiting(true);
+      setMode('Paused');
+      error(
+        'Say “Hey Tutor, read from” followed by a few words, or tap a word in Now reading.',
+      );
+      return;
+    }
+    waiting(false);
+    cancelCoach();
+    pick(target);
+    void play(target.i, turns, false, false, 0, '', target.at);
+  }
+  function findWord(query: string) {
+    const target = locate(turns, pos, query);
+    if (!target) {
+      hold();
+      error(
+        'No match in this selection. Try a shorter phrase, tap the word or say “Hey Tutor, resume”.',
+      );
+      setMode('Paused');
+      return;
+    }
+    readFrom(target);
+  }
+  async function guidance(start: number, end: number) {
+    const key = start + '-' + end;
+    if (notes.current.has(key)) return notes.current.get(key)!;
+    const c = new AbortController();
+    guideRequest.current = c;
+    try {
+      const response = await fetch('/api/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: c.signal,
+        body: JSON.stringify({
+          studio: 'guide',
+          paperName: title,
+          paperSession: 'March 2027',
+          paperContext: examContext(base.current, start, end),
+          partRequirement:
+            'Explain the focus in the context of this requirement.',
+        }),
+      });
+      if (!response.ok) throw Error();
+      const text = (await response.text()).trim();
+      if (!text || text.length > 1100 || c.signal.aborted) throw Error();
+      notes.current.set(key, text);
+      return text;
+    } catch {
+      if (!c.signal.aborted)
+        setGuideError('Exam guidance unavailable. Continuing with the text.');
+      return '';
+    }
+  }
+
+  const interruptedGuide = useRef<{
+    next: () => void;
+    text: string;
+    time: number;
+  } | null>(null);
   function hold() {
     const a = sound.current;
+    if (finishGuide.current && line)
+      interruptedGuide.current = {
+        next: finishGuide.current,
+        text: line,
+        time: a?.currentTime || 0,
+      };
     if (!reply.current && a?.src && a.readyState >= 1)
       offset.current = a.currentTime;
     cancelCoach();
@@ -160,7 +257,34 @@ export function Studio() {
   function continueLesson() {
     cancelCoach();
     resumeAfter.current = false;
-    void play(lessonIndex.current, turns, false, false, offset.current);
+    const pendingGuide = interruptedGuide.current;
+    if (pendingGuide) {
+      interruptedGuide.current = null;
+      if (!guidedOn.current) {
+        pendingGuide.next();
+        return;
+      }
+      void play(
+        0,
+        [{ who: 'Tutor', text: pendingGuide.text }],
+        true,
+        false,
+        pendingGuide.time,
+        '',
+        0,
+        pendingGuide.next,
+      );
+      return;
+    }
+    void play(
+      lessonIndex.current,
+      turns,
+      false,
+      false,
+      offset.current,
+      '',
+      startAt.current,
+    );
   }
   resumeAction.current = continueLesson;
   const hands = useHandsFree({
@@ -174,6 +298,23 @@ export function Studio() {
         .toLowerCase()
         .replace(/[.!?,]/g, '')
         .trim();
+
+      const jumpWord = cmd.match(
+        /^(?:please )?(?:read|start|continue)(?: reading)? from(?: (?:this word|the word|here|this phrase|the phrase))?(?:\s+(.+))?$/,
+      );
+      if (jumpWord && !/from (?:the )?beginning$/.test(cmd)) {
+        if (jumpWord[1]) findWord(jumpWord[1]);
+        else readFrom(chosen?.i === pos ? chosen : undefined);
+        return;
+      }
+      if (
+        /^(?:just read|read only|guided reading|exam mode|guide me)$/.test(cmd)
+      ) {
+        guideSwitch(!/^(?:just read|read only)$/.test(cmd));
+        continueLesson();
+        return;
+      }
+      waiting(false);
       if (
         /^(stop listening|stop hands free|turn off hands free|stop)$/.test(cmd)
       ) {
@@ -325,6 +466,9 @@ export function Studio() {
     preview.current = '';
     setShown('');
     setLine('');
+    guideRequest.current?.abort();
+    finishGuide.current = null;
+    showInsight(false);
     run.current++;
     if (!advance) {
       audioReq.current?.abort();
@@ -367,6 +511,14 @@ export function Studio() {
     let alive = true;
     reset();
     showMore(100);
+    pick(null);
+    waiting(false);
+    setNote('');
+    setGuideError('');
+    notes.current.clear();
+    interruptedGuide.current = null;
+    startAt.current = 0;
+    sectionStart.current = 0;
     setTurns([]);
     setTitle(source ? 'Opening source…' : mod.title);
     async function load() {
@@ -384,7 +536,7 @@ export function Studio() {
         { who: 'Host', text: mod.prompts[1] },
       ];
       if (temporary) {
-        content = parts(custom).map((text) => ({ who: 'Question', text }));
+        content = readingTurns(custom, 'Question');
         setTitle('Your question paper');
       }
       if (practice) {
@@ -410,7 +562,7 @@ export function Studio() {
               r.marks +
               ' marks.',
           })),
-        ].flatMap((t) => parts(t.text).map((text) => ({ who: t.who, text })));
+        ].flatMap((t) => readingTurns(t.text, t.who));
       } else if (source) {
         const doc = (await loadCatalogue()).documents.find(
           (d) => d.id === source,
@@ -422,15 +574,15 @@ export function Studio() {
         setTitle(doc.title + ' · pp. ' + page + '–' + end);
         content = pages
           .filter((p) => p.page >= page && p.page <= end)
-          .flatMap((p) =>
-            parts(p.text).map((text) => ({ who: 'Page ' + p.page, text })),
-          );
+          .flatMap((p) => readingTurns(p.text, 'Page ' + p.page));
         if (!content.length)
           throw Error(
             'These pages contain no readable text. Open the original for diagrams or scans.',
           );
       }
       if (!alive) return;
+      if (!content.length)
+        throw Error('No readable text found. Check the original.');
       base.current = content;
       const state =
         temporary || params.has('original') ? {} : saved()[id] || {};
@@ -474,9 +626,13 @@ export function Studio() {
     advance = false,
     from = 0,
     sampleName = '',
+    wordAt = 0,
+    afterGuide?: () => void,
   ) {
     if (!sequence[i]) return;
     stop(advance);
+    finishGuide.current = afterGuide || null;
+    showInsight(!!afterGuide);
     preview.current = sampleName;
     setShown(sampleName);
     if (answer) setLine(sequence[i].text);
@@ -486,6 +642,11 @@ export function Studio() {
     const a = sound.current!;
     reply.current = answer;
     if (!answer) {
+      if (!advance && from === 0) sectionStart.current = i;
+      interruptedGuide.current = null;
+      startAt.current = wordAt;
+      if (!wordAt && advance) pick(null);
+      waiting(false);
       lessonIndex.current = i;
       offset.current = from;
       resumeAfter.current = false;
@@ -494,37 +655,74 @@ export function Studio() {
     }
     setMode('Preparing voice…');
     try {
-      const url = await clip(sequence[i]);
+      const url = await clip(
+        wordAt
+          ? { ...sequence[i], text: sequence[i].text.slice(wordAt) }
+          : sequence[i],
+      );
       if (run.current !== token) return;
       a.src = url;
       if (from > 0) a.currentTime = from;
-      a.playbackRate = activeRate.current;
-      a.onended = () => {
+      a.playbackRate = afterGuide
+        ? Math.min(1, activeRate.current)
+        : activeRate.current;
+      const boundary =
+        !answer &&
+        sequence === base.current &&
+        (i - sectionStart.current >= 4 || i + 1 === sequence.length);
+      let insightText: Promise<string> | undefined;
+      const next = () => {
+        if (i + 1 < sequence.length) {
+          void play(i + 1, sequence, answer, true);
+          return;
+        }
+        const finish = finishGuide.current;
+        stop();
+        if (finish) {
+          finish();
+          return;
+        }
+        if (sampleName) {
+          setMode('Paused');
+          return;
+        }
+        if (answer && resumeAfter.current && hands.active.current) {
+          resumeAction.current();
+          return;
+        }
+        setMode(answer ? 'Answer finished' : 'Finished');
+        if (!answer) {
+          remember(0);
+          recordEvent('note_read', { ref: 'listen-' + id, minutes: 0 });
+        }
+      };
+      a.onended = async () => {
         if (run.current !== token) return;
-        if (i + 1 < sequence.length) void play(i + 1, sequence, answer, true);
-        else {
-          stop();
-          if (sampleName) {
-            setMode('Paused');
+        if (boundary && guidedOn.current) {
+          setMode('Preparing insight…');
+          const text = await (insightText || guidance(sectionStart.current, i));
+          if (run.current !== token) return;
+          sectionStart.current = i + 1;
+          if (text && guidedOn.current) {
+            setNote(text);
+            void play(0, [{ who: 'Tutor', text }], true, true, 0, '', 0, next);
             return;
-          }
-          if (answer && resumeAfter.current && hands.active.current) {
-            resumeAction.current();
-            return;
-          }
-          setMode(answer ? 'Answer finished' : 'Finished');
-          if (!answer) {
-            remember(0);
-            recordEvent('note_read', { ref: 'listen-' + id, minutes: 0 });
           }
         }
+        next();
       };
       await a.play();
       if (run.current === token) {
         setMode(
           sampleName ? 'Previewing' : answer ? 'Coach speaking' : 'Playing',
         );
-        if (sequence[i + 1]) void clip(sequence[i + 1]).catch(() => {});
+        if (boundary && guidedOn.current) {
+          insightText = guidance(sectionStart.current, i);
+          void insightText.then((text) => {
+            if (text && run.current === token && guidedOn.current)
+              void clip({ who: 'Tutor', text }).catch(() => {});
+          });
+        } else if (sequence[i + 1]) void clip(sequence[i + 1]).catch(() => {});
       }
     } catch (e) {
       if (run.current === token) {
@@ -533,6 +731,13 @@ export function Studio() {
           error('Press play to start audio on this device.');
         } else {
           stop();
+          if (afterGuide) {
+            setGuideError(
+              'The spoken insight was unavailable. Its text is saved below.',
+            );
+            afterGuide();
+            return;
+          }
           error((e as Error).message);
         }
       }
@@ -540,7 +745,7 @@ export function Studio() {
   }
   function toggle() {
     const a = sound.current!;
-    if (mode === 'Preparing voice…') {
+    if (mode === 'Preparing voice…' || mode === 'Preparing insight…') {
       stop();
       return;
     }
@@ -640,7 +845,11 @@ export function Studio() {
                 history: chat
                   .slice(-6)
                   .map((t) => ({ ...t, text: t.text.slice(0, 500) })),
-                current: turns[pos],
+                current: {
+                  who: turns[pos]?.who,
+                  text: turns[pos]?.text,
+                  insight: note.slice(0, 450),
+                },
                 question: spoken.slice(0, 1600),
               }),
         }),
@@ -698,7 +907,8 @@ export function Studio() {
       mode === 'Playing' ||
       mode === 'Previewing' ||
       mode === 'Coach speaking' ||
-      mode === 'Preparing voice…';
+      mode === 'Preparing voice…' ||
+      mode === 'Preparing insight…';
   return (
     <section className="studio">
       <details className="source-pick ac-box">
@@ -935,16 +1145,44 @@ export function Studio() {
                 <summary>Voice commands &amp; microphone privacy</summary>
                 <p>
                   Try “pause”, “resume”, “slower”, “faster”, “rewind”, “repeat”,
-                  “next passage”, “read the whole question”, “read page 12”,
-                  “create a podcast” or “stop listening”. Use headphones and
-                  keep this tab visible. Your browser’s speech service processes
-                  microphone audio while enabled. Switching tabs turns listening
-                  off.
+                  “next passage”, “read from this word”, “just read”, “exam
+                  mode”, “read the whole question”, “read page 12”, “create a
+                  podcast” or “stop listening”. Use headphones and keep this tab
+                  visible. Your browser’s speech service processes microphone
+                  audio while enabled. Switching tabs turns listening off.
                 </p>
               </details>
             </section>
           </div>
           {err && <p role="alert">{err}</p>}
+          <section className="exam-guide">
+            <div className="ac-line">
+              <strong>Reading style</strong>
+              <div className="guide-toggle">
+                <button aria-pressed={guided} onClick={() => guideSwitch(true)}>
+                  Exam guide
+                </button>
+                <button
+                  aria-pressed={!guided}
+                  onClick={() => guideSwitch(false)}
+                >
+                  Just read
+                </button>
+              </div>
+            </div>
+            <p>
+              {guided
+                ? 'Between sections, the tutor connects the facts to the requirement. Selected extracts go to DeepSeek for these notes.'
+                : 'Read the text without extra explanations. Ask “Hey Tutor, why does that matter?” whenever you like.'}
+            </p>
+            {guideError && <p role="status">{guideError}</p>}
+            {note && (
+              <details>
+                <summary>Latest exam insight</summary>
+                <p>{note}</p>
+              </details>
+            )}
+          </section>
           <details ref={voiceMenu} className="voice-menu ac-box">
             <summary>
               Voice studio · {voice} &amp; {host}
@@ -1026,10 +1264,75 @@ export function Studio() {
             {line
               ? shown
                 ? 'Voice preview'
-                : 'Tutor · Answer'
+                : insight
+                  ? 'Exam insight'
+                  : 'Tutor · Answer'
               : (current?.who || 'Lesson') + ' · Now reading'}
           </small>
-          <p className="spoken">{line || current?.text}</p>
+          <p className="spoken" key={pos}>
+            {line ||
+              words(current?.text || '').map(({ value, at }, i) => (
+                <span key={at}>
+                  {i ? ' ' : ''}
+                  <span
+                    data-word={at}
+                    className={
+                      chosen?.i === pos && chosen.at === at ? 'word-picked' : ''
+                    }
+                    onClick={() => {
+                      const target = { i: pos, at };
+                      pick(target);
+                      if (awaitWord) readFrom(target);
+                    }}
+                  >
+                    {value}
+                  </span>
+                </span>
+              ))}
+          </p>
+          {!line && current && (
+            <div className="word-panel">
+              <label htmlFor="jump-phrase">Start at a word or phrase</label>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const phrase = String(
+                    new FormData(e.currentTarget).get('phrase') || '',
+                  );
+                  if (phrase.trim()) findWord(phrase);
+                  else readFrom(chosen?.i === pos ? chosen : undefined);
+                }}
+              >
+                <input
+                  id="jump-phrase"
+                  name="phrase"
+                  aria-label="Word or phrase"
+                  placeholder="Type a phrase or tap a word above"
+                  key={pos + '-' + chosen?.at}
+                  defaultValue=""
+                />
+                <button type="submit">
+                  Read from{' '}
+                  {chosen?.i === pos
+                    ? '“' + current.text.slice(chosen.at).split(/\s/)[0] + '”'
+                    : 'here'}
+                </button>
+              </form>
+              <p>
+                Say “Hey Tutor, read from” and quote a few words. Or tap a word
+                and say “Hey Tutor, read from this word”.
+              </p>
+              {current.table && (
+                <details>
+                  <summary>
+                    Table skipped in audio · View extracted data
+                  </summary>
+                  <pre>{current.table}</pre>
+                  <p>Check column alignment against the original.</p>
+                </details>
+              )}
+            </div>
+          )}
           <h2>Ask your tutor</h2>
           <p>
             I can search the text of this selection, including the original
