@@ -1,4 +1,5 @@
-import { LibraryEntry } from '@/components/LibraryEntry';
+import { BookOpen, Timer, Layers, Library } from 'lucide-react';
+import '@/styles/matchday.css';
 import { Momentum } from '@/components/momentum/Momentum';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -309,7 +310,6 @@ export function HomePage() {
 
   return (
     <div className="home-v3">
-      <EntryDeadlineBanner entered={Boolean(state.examEntryConfirmedAt)} />
       <section className="home-v3__hero" aria-labelledby="home-title">
         <picture aria-hidden="true" className="home-v3__hero-picture">
           <source srcSet="/spurs/home@2x.avif" type="image/avif" />
@@ -326,7 +326,7 @@ export function HomePage() {
 
         <div className="home-v3__hero-copy">
           <div className="home-v3__live-line">
-            <span><AppIcon name="circle" size={8} /> Live match plan</span>
+            <span><AppIcon name="circle" size={8} /> AFM · Match plan</span>
             <Link
               to="/settings#sitting"
               className="home-v3__sitting-link"
@@ -345,8 +345,7 @@ export function HomePage() {
             <span>Then do it under pressure.</span>
           </h1>
           <p>
-            A focused ACCA AFM training loop: understand the model, apply it to the scenario,
-            write to time and repair what cost marks.
+            Work through the numbers, test the assumptions and turn your valuation into board advice.
           </p>
           <div className="home-v3__hero-actions">
             <Link to="/study-room" className="home-v3__button home-v3__button--gold">
@@ -357,11 +356,7 @@ export function HomePage() {
               Sit a past paper <AppIcon name="arrowRight" size={16} />
             </Link>
           </div>
-          <div className="home-v3__trust-row" aria-label="Product trust signals">
-            <span><AppIcon name="cloud" size={14} /> Offline-first</span>
-            <span><AppIcon name="shield" size={14} /> Progress stays on device</span>
-            <span><AppIcon name="accessibility" size={14} /> Keyboard friendly</span>
-          </div>
+
         </div>
 
         <aside className="home-v3__mission-card" aria-label="Today's recommended mission">
@@ -376,34 +371,22 @@ export function HomePage() {
           <h2>{todaysMission.title}</h2>
           <span className="home-v3__mission-hook">{todaysMission.hook}</span>
           <Link to={`/topic/${todaysMission.id}`}>
-            Open the fixture <AppIcon name="arrowUpRight" size={14} />
+            Start this lesson <AppIcon name="arrowUpRight" size={14} />
           </Link>
         </aside>
 
-        <div className="home-v3__hero-scoreboard" aria-label="Your current training status">
-          <div>
-            <span>Streak</span>
-            <strong>{state.streak}<small>d</small></strong>
-          </div>
-          <div>
-            <span>Points</span>
-            <strong>{state.points}</strong>
-          </div>
-          <div>
-            <span>Squad</span>
-            <strong className="home-v3__tier">{tier.emoji} {tier.tier}</strong>
-          </div>
-          <div>
-            <span>Timed attempts</span>
-            <strong>{completedAttempts}</strong>
-          </div>
-        </div>
+        <nav className="match-tools" aria-label="Study shortcuts">
+          <Link to="/study-room?tab=Learn"><BookOpen />Chapter guides</Link>
+          <Link to="/practice"><Timer />Practice</Link>
+          <Link to="/memory-lab"><Layers />Flashcards</Link>
+          <Link to="/study-room?tab=Sources"><Library />My books</Link>
+        </nav>
       </section>
 
       {/* Habit evidence sits directly under the hero: the streak, the weekly
           goal and the next action are the reasons to come back tomorrow. */}
       <section className="home-v3__momentum" aria-label="Your momentum">
-        <LibraryEntry />
+      <EntryDeadlineBanner entered={Boolean(state.examEntryConfirmedAt)} />
         <Momentum />
       </section>
 

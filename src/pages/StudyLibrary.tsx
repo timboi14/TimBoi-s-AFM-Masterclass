@@ -1,3 +1,4 @@
+import { outline } from '@/data/study-outline';
 import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
@@ -68,7 +69,8 @@ function StateChip({ state }: { state: string }) {
 export function StudyLibraryPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'Plan';
-  const [catalog, setCatalog] = useState<Catalogue | null>(null);
+  const [library, setCatalog] = useState<Catalogue | null>(null);
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
@@ -83,10 +85,13 @@ export function StudyLibraryPage() {
   useEffect(() => {
     loadCatalogue()
       .then(setCatalog)
-      .catch((e) => setError(e.message))
+      .catch((e) => { if (!e.message.startsWith('Import your personal library')) setError(e.message); })
       .finally(() => setLoading(false));
   }, []);
 
+  const catalog: Catalogue | null = useMemo(() => library || (loading ? null : {
+    version: 1, subject: SUBJECT, verifiedOn: '', documents: [], tasks: outline,
+  }), [library, loading]);
   const plan = useMemo(() => buildPlan(catalog?.tasks || [], progress, settings), [catalog, progress, settings]);
   const task = catalog?.tasks.find((t) => t.id === params.get('task'));
   const document = catalog?.documents.find((d) => d.id === (params.get('source') || task?.source));
@@ -96,7 +101,10 @@ export function StudyLibraryPage() {
     setQuery('');
     setTopic('');
   };
-  const openTask = (t: StudyTask) => setParams({ tab: t.kind === 'practice' ? 'Practice' : 'Learn', task: t.id });
+  const openTask = (t: StudyTask) => {
+    setParams({ tab: t.kind === 'practice' ? 'Practice' : 'Learn', task: t.id });
+    window.scrollTo(0, 0);
+  };
   const patchSettings = (patch: Partial<typeof settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
@@ -109,6 +117,7 @@ export function StudyLibraryPage() {
     setError('');
     try {
       setCatalog(await importLibrary(Array.from(files)));
+      if (!params.has('task') && !params.has('source') && !library) changeTab('Plan');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -144,7 +153,7 @@ export function StudyLibraryPage() {
   // Header facts follow the planner's exam date, so they move with the learner's choice.
   const exam = new Date(`${settings.examDate}T09:00:00`);
   const examValid = !Number.isNaN(exam.getTime());
-  const daysLeft = examValid ? Math.max(0, Math.ceil((exam.getTime() - Date.now()) / DAY_MS)) : null;
+  const daysLeft = examValid ? Math.max(0, Math.floor((exam.getTime() - Date.now()) / DAY_MS)) : null;
   const examLabel = examValid ? exam.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not set';
 
   return (
@@ -154,35 +163,33 @@ export function StudyLibraryPage() {
         <>
           <header className="sl-head" data-va-skip>
             <div className="sl-head__copy">
-              <p className="sl-eyebrow">Your {SUBJECT} study room · 2026–27</p>
+              <p className="sl-eyebrow">Strategic Professional · 2026–27</p>
               <h1>
-                From the source. <HeroGold>Into your own words</HeroGold>.
+                {SUBJECT} <HeroGold>Study room</HeroGold>
               </h1>
               <p className="sl-lede">
-                Your books, every kit question and a plan around your working day. Read, retrieve, attempt, compare and revisit.
+                Study after work and at weekends. Your next session adjusts as you complete tasks.
               </p>
             </div>
             <aside className="sl-head__facts" aria-label="Your sitting">
-              <p className="sl-eyebrow">Exam date</p>
+              <p className="sl-eyebrow">Target date</p>
               <strong>{examLabel}</strong>
               {daysLeft !== null && <span className="sl-head__days">{daysLeft} days to go</span>}
-              <span>Work 07:00–18:00</span>
-              <span>Evenings + weekends</span>
               <Link to="/settings#sitting">
                 Change exam sitting <AppIcon name="arrowRight" size={14} />
               </Link>
             </aside>
           </header>
 
-          <div className="sl-syllabus" data-va-skip>
-            <strong>Syllabus check</strong>
+          <details className="sl-check-guide" data-va-skip>
+            <summary>Syllabus check · 2026–27</summary>
             <p>
               {SYLLABUS_NOTE}{' '}
               <a href={SYLLABUS_URL} target="_blank" rel="noreferrer">
                 ACCA study guide ↗
               </a>
             </p>
-          </div>
+          </details>
         </>
       )}
 
@@ -206,14 +213,15 @@ export function StudyLibraryPage() {
         </p>
       )}
 
-      {!catalog && !loading && (
+      {!library && !loading && (tab === 'Sources' || params.has('task') || params.has('source')) && (
         <section className="sl-panel sl-panel--import" data-va-skip>
           <span className="sl-panel__icon" aria-hidden="true">
             <AppIcon name="book" size={22} />
           </span>
           <h2>Bring your library onto this device</h2>
+          {task && <p><strong>{task.title}</strong> will open after import.</p>}
           <p>
-            Select the {SUBJECT} personal library folder prepared with your originals and extracts. Files stay in this browser. Use
+            Select the {SUBJECT}-library folder in Documents / ACCA-Personal-Libraries. Files stay in this browser. Use
             the same folder on each device.
           </p>
           <ImportButton importing={importing} onImport={doImport} primary />
@@ -236,9 +244,25 @@ export function StudyLibraryPage() {
         />
       )}
 
-      {catalog && !document && (
+      {catalog && !document && (library || (!params.has('task') && !params.has('source'))) && (
         <>
-          <div className="sl-stats" data-va-skip>
+          {!library && tab !== 'Sources' && <div className="sl-connect">
+            <span>Use your books for full questions and solutions.</span>
+            <Link to="/study-room?tab=Sources">Connect books ↗</Link>
+          </div>}
+          {tab === 'Practice' && <div className="sl-connect"><Link to="/practice">Start a practice drill →</Link><Link to="/training/mock">Take a timed mock →</Link></div>}
+          {tab === 'Plan' && plan.slots[0]?.tasks[0] && (() => {
+            const slot = plan.slots[0];
+            const first = slot.tasks[0];
+            return <section className="sl-next" data-va-skip>
+              <div><p className="sl-eyebrow">Up next · {new Date(slot.date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})} · {slot.start}</p>
+              <h2>{first.task.title}</h2>
+              <span>{first.minutes} min · {first.task.kind} · {slot.minutes} min session</span></div>
+              {library ? <button className="sl-btn" onClick={()=>openTask(first.task)}>Start session →</button> :
+              <Link className="sl-btn" to="/study-room?tab=Learn">Read chapter guides →</Link>}
+            </section>;
+          })()}
+          {library && <div className="sl-stats" data-va-skip>
             <div>
               <strong>{catalog.documents.length}</strong>
               <span>original sources</span>
@@ -257,12 +281,12 @@ export function StudyLibraryPage() {
               <strong className="is-secure">{catalog.tasks.filter((t) => taskState(t, progress) === 'secure').length}</strong>
               <span>questions secure</span>
             </div>
-          </div>
+          </div>}
 
           {tab === 'Plan' && (
             <>
-              <section className="sl-panel" data-va-skip>
-                <h2>A timetable you can sustain</h2>
+              <details className="sl-panel sl-fold" data-va-skip>
+                <summary>Edit timetable and exam date</summary>
                 <p>
                   APM: Monday and Wednesday evenings. AFM: Tuesday and Thursday. Friday is free. Weekends: APM at 09:00, AFM at
                   14:00. Each site schedules its own subject; these time blocks avoid clashes.
@@ -300,7 +324,7 @@ export function StudyLibraryPage() {
                   March exam dates are provisional in the sitting configuration. This plan uses your chosen date. Session lengths
                   include reading or an attempt plus debrief, and are estimates.
                 </p>
-              </section>
+              </details>
 
               <section className={`sl-panel sl-load ${plan.backlogMinutes ? 'sl-capacity' : ''}`} data-va-skip>
                 <h2>
@@ -363,7 +387,7 @@ export function StudyLibraryPage() {
               <details className="sl-panel sl-fold" data-va-skip>
                 <summary>All scheduled sessions ({plan.slots.length})</summary>
                 <div className="sl-agenda">
-                  {plan.slots.slice(14).map((s) => (
+                  {plan.slots.map((s) => (
                     <p key={s.date}>
                       <strong>
                         {s.date} {s.start}
@@ -495,7 +519,7 @@ export function StudyLibraryPage() {
             </>
           )}
 
-          {tab === 'Sources' && (
+          {library && tab === 'Sources' && (
             <>
               <section className="sl-panel" data-va-skip>
                 <h2>Your originals, preserved</h2>
