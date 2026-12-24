@@ -121,7 +121,7 @@ export default async function handler(req: Request): Promise<Response> {
         temperature: 0.4,
         max_tokens: 2400,
         messages: [
-          { role: 'system', content: studio ? studioPrompt : SYSTEM_PROMPT },
+          { role: 'system', content: studio ? studioPrompt : modelInstructions(body) },
           { role: 'user', content: userPrompt },
         ],
       }),
@@ -224,6 +224,16 @@ Hard rules:
 - Do NOT invent marking criteria the question did not include.
 - If MARKING GUIDE is empty in the prompt, still write the model answer and the "Where candidates lose marks" section — skip the "Marking Key" section and note in one short line that no per-mark Kaplan breakdown was supplied.`;
 
+function modelInstructions(b: CoachRequest) {
+  const points = b.markingPoints || [];
+  const total = points.reduce((sum, point) => sum + point.marks, 0);
+  if (points.length && b.partMarks && Math.abs(total - b.partMarks) < 0.001) return SYSTEM_PROMPT;
+  const instruction = points.length
+    ? 'List only the provided marking points. State that the allocation is incomplete. Omit totals and reconciliation.'
+    : 'No marking scheme was supplied. Omit all marking keys, allocations, scoring and reconciliation. After the answer, state that no marking guide was supplied.';
+  return SYSTEM_PROMPT.replace(/### Marking Key[\s\S]*?(?=### Where candidates lose marks)/, instruction + '\n\n');
+}
+
 function buildPrompt(b: CoachRequest): string {
   const partHeader = b.partLabel
     ? `PART: ${b.partLabel}${b.partMarks ? ` — worth ${b.partMarks} marks` : ''}`
@@ -234,20 +244,20 @@ function buildPrompt(b: CoachRequest): string {
       ? b.markingPoints
           .map((m) => `- (${m.marks} mark${m.marks === 1 ? '' : 's'}) ${m.description}`)
           .join('\n')
-      : '(No per-mark Kaplan marking guide was provided.)';
+      : '(None supplied. Do not add a marking key.)';
 
   const examinerNotes = b.examinerCommentary?.trim()
-    ? `EXAMINER NOTES (verbatim ACCA examiner report — what real candidates lost marks on):\n${b.examinerCommentary.trim()}`
+    ? `SUPPLIED EXAMINER NOTES:\n${b.examinerCommentary.trim()}`
     : '';
 
   const keyTip = b.keyAnswerTips?.trim()
-    ? `KEY ANSWER TIP (verbatim Kaplan):\n${b.keyAnswerTips.trim()}`
+    ? `SUPPLIED ANSWER TIP:\n${b.keyAnswerTips.trim()}`
     : '';
 
   const ctx = b.paperContext?.trim() ? `EXTRA PAPER CONTEXT:\n${b.paperContext.trim()}` : '';
 
   const requirement = b.partRequirement?.trim()
-    ? `REQUIREMENT (verbatim from Kaplan):\n${b.partRequirement.trim()}`
+    ? `REQUIREMENT:\n${b.partRequirement.trim()}`
     : '(No specific requirement text was supplied — produce a paper-level model overview instead.)';
 
   return [
@@ -256,7 +266,7 @@ function buildPrompt(b: CoachRequest): string {
     '',
     requirement,
     '',
-    'MARKING GUIDE (per Kaplan):',
+    'SUPPLIED MARKING GUIDE:',
     markingGuide,
     '',
     examinerNotes,

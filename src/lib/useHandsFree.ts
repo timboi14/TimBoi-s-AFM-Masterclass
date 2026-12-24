@@ -61,6 +61,8 @@ export function useHandsFree(actions: Actions) {
         text,
       );
       if (!wake && !awaiting) return;
+      // A fresh wake phrase replaces an unfinished command, even during the silence delay.
+      if (wake && awaiting && buffered) buffered = '';
       if (!awaiting) {
         awaiting = true;
         latest.current.interrupt();
