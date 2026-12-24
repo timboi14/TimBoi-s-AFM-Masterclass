@@ -25,14 +25,11 @@ type NavItem = {
   matches?: string[];
 };
 
-// Seven durable learner intents stay visible ("Leave it to us" joined 11 Jul —
-// the S26–J27 game plan earns front-row placement). Specialist rooms live
-// under More, keeping the global chrome calm without hiding the depth.
+// Keep secondary study tools in More.
 const PRIMARY_NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: 'home' },
   { to: '/academy', label: 'Both papers', icon: 'book', matches: ['/academy'] },
   { to: '/classroom-14', label: 'Classroom 14', icon: 'book', matches: ['/classroom-14'] },
-  { to: '/classroom', label: 'Classroom', icon: 'book', matches: ['/classroom'] },
   { to: '/course', label: 'Learn', icon: 'graduation', matches: ['/course', '/champions-league', '/topic'] },
   { to: '/training', label: 'Training', icon: 'stopwatch', matches: ['/training', '/practice', '/mock', '/debrief'] },
   { to: '/past-papers', label: 'Papers', icon: 'files', matches: ['/past-papers', '/revision/papers'] },
@@ -41,6 +38,7 @@ const PRIMARY_NAV: NavItem[] = [
 ];
 
 const MORE_NAV: NavItem[] = [
+  { to: '/classroom', label: 'Classic classroom', icon: 'book', matches: ['/classroom'] },
   { to: '/study-room', label: 'Study room', icon: 'book', matches: ['/study-room'] },
   { to: '/ke-finesse', label: 'ke finesse', icon: 'wand', matches: ['/ke-finesse'] },
   { to: '/leave-it-to-us', label: 'Leave it to us', icon: 'sparkles', matches: ['/leave-it-to-us'] },
@@ -221,7 +219,7 @@ export function Layout() {
             </NavLink>
             <a className="academy-switch" href="https://apm-masterclass.vercel.app/" aria-label="Switch to APM">APM ↗</a>
 
-            <div className="ml-auto hidden md:flex items-center gap-2">
+            <div className="ml-auto hidden lg:flex items-center gap-2">
               <span className="chip">
                 <AppIcon name="flame" size={12} className="text-accent-dark" /> Streak {state.streak}
               </span>
@@ -250,13 +248,13 @@ export function Layout() {
               onClick={() => setMenuOpen((o) => !o)}
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
-              className="md:hidden ml-auto w-11 h-11 grid place-items-center rounded-xl border border-border bg-white/70 text-ink"
+              className="lg:hidden ml-auto w-11 h-11 grid place-items-center rounded-xl border border-border bg-white/70 text-ink"
             >
               <AppIcon name={menuOpen ? 'x' : 'menu'} size={19} />
             </button>
           </header>
 
-          <nav className="pb-2 hidden md:flex flex-wrap items-center gap-1 -mx-1 px-1" aria-label="Primary navigation">
+          <nav className="pb-2 hidden lg:flex flex-wrap items-center gap-1 -mx-1 px-1" aria-label="Primary navigation">
             {PRIMARY_NAV.map((item) => {
               const isActive = isNavActive(item, location.pathname);
               return (
@@ -312,7 +310,7 @@ export function Layout() {
           {/* Mobile menu: compact 2-col grid, no layoutId/mascot (avoids clashing
               with the desktop nav's shared-element pill) */}
           {menuOpen && (
-              <nav key="mobile-nav" className="md:hidden overflow-hidden layout-mobile-menu">
+              <nav key="mobile-nav" className="lg:hidden overflow-hidden layout-mobile-menu">
                 <div className="grid grid-cols-2 gap-1.5 pb-3 pt-1">
                   {ALL_NAV.map((item) => {
                     const isActive = isNavActive(item, location.pathname);
@@ -411,7 +409,7 @@ function DeferredCoach() {
         className="coach-fab fixed bottom-5 right-5 z-40 group h-14 w-14 md:h-16 md:w-16 rounded-2xl flex items-center justify-center text-white shadow-[0_18px_40px_-12px_rgba(0,163,71,0.55)] transition-transform duration-200 hover:scale-[1.04] active:scale-[0.98]"
         style={{ backgroundImage: 'linear-gradient(135deg, #00b54e 0%, #008f3d 55%, #f5b800 140%)' }}
         aria-label="Open Coach AI"
-        title="Open Coach AI"
+        title="Open quick coach · browser voice"
       >
         <span className="relative">
           <AppIcon name="headset" size={24} />

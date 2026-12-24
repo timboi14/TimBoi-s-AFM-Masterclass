@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Play,
@@ -41,6 +41,8 @@ const save = (patch: object) => {
     /* Playback can continue without storage. */
   }
 };
+import { alignWords, wordFractions } from '@/lib/word-timing';
+const PdfFollow = lazy(() => import('./PdfFollow'));
 const voices: Record<string, string> = {
   Kore: 'Firm',
   Puck: 'Upbeat',
@@ -100,6 +102,82 @@ export function Studio() {
   const [shown, setShown] = useState('');
   const [line, setLine] = useState('');
   const voiceMenu = useRef<HTMLDetailsElement>(null);
+  const peaks = useRef(new Map<string, number[]>());
+  const [wave, setWave] = useState<number[]>([]);
+  const timing = useRef(new Map<string, number[]>());
+  const [active, highlight] = useState(-1);
+  const [following, follow] = useState(true);
+  const [pdfPath, setPdfPath] = useState('');
+  const [showPdf, displayPdf] = useState(true);
+  const spoken = useRef<HTMLParagraphElement>(null);
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    if (focus)
+      document
+        .querySelector('.reader-focus')
+        ?.scrollIntoView({ block: 'start' });
+  }, [focus]);
+  const replyJump = useRef<((at: number) => void) | null>(null);
+  const [cut, setCut] = useState(0);
+  const visibleText = line || turns[pos]?.text || '';
+  const tokens = useMemo(() => words(visibleText), [visibleText]);
+  useEffect(() => {
+    const a = sound.current;
+    if (!a || !tokens.length || !a.src) return;
+    const first = Math.max(
+      0,
+      tokens.findIndex((t) => t.at >= cut),
+    );
+    const fallback = wordFractions(visibleText.slice(cut));
+    let frame = 0,
+      last = -1;
+    const update = () => {
+      const points = timing.current.get(a.src) || fallback;
+      const progress = a.duration ? a.currentTime / a.duration : 0;
+      let n = 0;
+      while (n + 1 < points.length && points[n + 1] <= progress) n++;
+      const at = tokens[first + n]?.at ?? cut;
+      if (at !== last) {
+        last = at;
+        highlight(at);
+      }
+    };
+    const cycle = () => {
+      update();
+      if (!a.paused) frame = requestAnimationFrame(cycle);
+    };
+    const begin = () => {
+      cancelAnimationFrame(frame);
+      cycle();
+    };
+    a.addEventListener('playing', begin);
+    a.addEventListener('seeked', update);
+    a.addEventListener('timeupdate', update);
+    if (a.src) begin();
+    return () => {
+      cancelAnimationFrame(frame);
+      a.removeEventListener('playing', begin);
+      a.removeEventListener('seeked', update);
+      a.removeEventListener('timeupdate', update);
+    };
+  }, [tokens, cut, mode, pos]);
+  useEffect(() => {
+    const el = spoken.current,
+      word = el?.querySelector<HTMLElement>('.is-spoken');
+    if (!el || !word || !following) return;
+    const distance =
+      word.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (distance < 12 || distance > el.clientHeight * 0.68)
+      el.scrollTop += distance - el.clientHeight * 0.32;
+  }, [active, pos, following, focus]);
+  function tapWord(i: number, at: number) {
+    follow(true);
+    if (line && replyJump.current) {
+      replyJump.current(at);
+      return;
+    }
+    readFrom({ i, at });
+  }
   function adjust(n: number) {
     activeRate.current = n;
     speed(n);
@@ -159,7 +237,7 @@ export function Studio() {
   }
 
   const [chosen, pick] = useState<{ i: number; at: number } | null>(null);
-  const [awaitWord, waiting] = useState(false);
+
   const [guided, setGuided] = useState<boolean>(() => saved().guided !== false);
   const guidedOn = useRef(guided);
   const startAt = useRef(0);
@@ -168,6 +246,7 @@ export function Studio() {
   const [note, setNote] = useState('');
   const [guideError, setGuideError] = useState('');
   const [insight, showInsight] = useState(false);
+  const reserve = useRef(false);
   const notes = useRef(new Map<string, string>());
   const finishGuide = useRef<null | (() => void)>(null);
   function guideSwitch(value: boolean) {
@@ -180,14 +259,14 @@ export function Studio() {
   function readFrom(target?: { i: number; at: number }) {
     if (!target) {
       hold();
-      waiting(true);
+
       setMode('Paused');
       error(
         'Say “Hey Tutor, read from” followed by a few words, or tap a word in Now reading.',
       );
       return;
     }
-    waiting(false);
+
     cancelCoach();
     pick(target);
     void play(target.i, turns, false, false, 0, '', target.at);
@@ -207,6 +286,12 @@ export function Studio() {
   async function guidance(start: number, end: number) {
     const key = start + '-' + end;
     if (notes.current.has(key)) return notes.current.get(key)!;
+    if (reserve.current) {
+      setGuideError(
+        'Automatic insights paused to save coach requests for your questions.',
+      );
+      return '';
+    }
     const c = new AbortController();
     guideRequest.current = c;
     try {
@@ -223,6 +308,9 @@ export function Studio() {
             'Explain the focus in the context of this requirement.',
         }),
       });
+      const left = response.headers.get('x-ratelimit-remaining');
+      if (response.status === 429 || (left !== null && Number(left) <= 5))
+        reserve.current = true;
       if (!response.ok) throw Error();
       const text = (await response.text()).trim();
       if (!text || text.length > 1100 || c.signal.aborted) throw Error();
@@ -314,7 +402,7 @@ export function Studio() {
         continueLesson();
         return;
       }
-      waiting(false);
+
       if (
         /^(stop listening|stop hands free|turn off hands free|stop)$/.test(cmd)
       ) {
@@ -446,11 +534,19 @@ export function Studio() {
               : 'Google voice is unavailable. Retry this passage or read along.',
           );
         const blob = await res.blob();
+        const bars: number[] = [];
+        const fractions = await alignWords(blob, turn.text, bars).catch(() =>
+          wordFractions(turn.text),
+        );
         request.signal.throwIfAborted();
         const url = URL.createObjectURL(blob);
+        peaks.current.set(url, bars);
+        timing.current.set(url, fractions);
         cache.current.set(key, url);
         if (cache.current.size > 18) {
           const oldest = cache.current.keys().next().value!;
+          peaks.current.delete(cache.current.get(oldest)!);
+          timing.current.delete(cache.current.get(oldest)!);
           URL.revokeObjectURL(cache.current.get(oldest)!);
           cache.current.delete(oldest);
         }
@@ -465,6 +561,8 @@ export function Studio() {
   function stop(advance = false) {
     preview.current = '';
     setShown('');
+    highlight(-1);
+    replyJump.current = null;
     setLine('');
     guideRequest.current?.abort();
     finishGuide.current = null;
@@ -510,9 +608,10 @@ export function Studio() {
   useEffect(() => {
     let alive = true;
     reset();
+    setPdfPath('');
     showMore(100);
     pick(null);
-    waiting(false);
+
     setNote('');
     setGuideError('');
     notes.current.clear();
@@ -570,6 +669,7 @@ export function Studio() {
         if (!doc) throw Error('Open your books in the study room first.');
         const pages = await loadPages(doc);
         if (!alive) return;
+        if (doc.kind === 'pdf') setPdfPath(doc.original);
         const end = Math.min(doc.pages, Number(params.get('end') || page));
         setTitle(doc.title + ' · pp. ' + page + '–' + end);
         content = pages
@@ -613,6 +713,8 @@ export function Studio() {
       window.removeEventListener('pagehide', halt);
       document.removeEventListener('click', oldStop);
       for (const u of cache.current.values()) URL.revokeObjectURL(u);
+      peaks.current.clear();
+      timing.current.clear();
       cache.current.clear();
     };
   }, [id, temporary, serial, params.get('original')]);
@@ -635,7 +737,13 @@ export function Studio() {
     showInsight(!!afterGuide);
     preview.current = sampleName;
     setShown(sampleName);
-    if (answer) setLine(sequence[i].text);
+    setCut(wordAt);
+    highlight(wordAt);
+    if (answer) {
+      setLine(sequence[i].text);
+      replyJump.current = (at) =>
+        void play(i, sequence, true, false, 0, sampleName, at, afterGuide);
+    }
     silence();
     error('');
     const token = run.current;
@@ -646,7 +754,7 @@ export function Studio() {
       interruptedGuide.current = null;
       startAt.current = wordAt;
       if (!wordAt && advance) pick(null);
-      waiting(false);
+
       lessonIndex.current = i;
       offset.current = from;
       resumeAfter.current = false;
@@ -661,6 +769,7 @@ export function Studio() {
           : sequence[i],
       );
       if (run.current !== token) return;
+      setWave(peaks.current.get(url) || []);
       a.src = url;
       if (from > 0) a.currentTime = from;
       a.playbackRate = afterGuide
@@ -910,7 +1019,7 @@ export function Studio() {
       mode === 'Preparing voice…' ||
       mode === 'Preparing insight…';
   return (
-    <section className="studio">
+    <section className={focus ? 'studio reader-focus' : 'studio'}>
       <details className="source-pick ac-box">
         <summary>Change chapter · Open book · Paste question</summary>
         <div className="ac-line">
@@ -1000,10 +1109,7 @@ export function Studio() {
                 <i
                   key={i}
                   style={{
-                    height:
-                      12 +
-                      Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.28)) * 85 +
-                      '%',
+                    height: (wave[i] || 7) + '%',
                     background:
                       i / 60 < time / (length || 1) ? '#ffdb65' : '#61dcae',
                   }}
@@ -1253,10 +1359,10 @@ export function Studio() {
             )}
           </div>
           <p>
-            Playback sends the spoken passage to Google. Podcasts and questions
-            send relevant source extracts and conversation to DeepSeek.
-            Dictation uses your browser’s speech service. Check AI explanations
-            against the original.
+            Google voices use a shared daily allowance. Playback sends passages
+            to Google. Podcasts and questions send relevant source extracts and
+            conversation to DeepSeek. Dictation uses your browser’s speech
+            service. Check AI explanations against the original.
           </p>
         </div>
         <div className="ac-box">
@@ -1269,26 +1375,84 @@ export function Studio() {
                   : 'Tutor · Answer'
               : (current?.who || 'Lesson') + ' · Now reading'}
           </small>
-          <p className="spoken" key={pos}>
-            {line ||
-              words(current?.text || '').map(({ value, at }, i) => (
-                <span key={at}>
-                  {i ? ' ' : ''}
-                  <span
-                    data-word={at}
-                    className={
-                      chosen?.i === pos && chosen.at === at ? 'word-picked' : ''
+          <div className="follow-tools">
+            <button aria-pressed={following} onClick={() => follow(!following)}>
+              {following ? 'Auto-scroll on' : 'Follow voice'}
+            </button>
+            {pdfPath && turns === base.current && (
+              <button
+                aria-pressed={showPdf}
+                onClick={() => displayPdf(!showPdf)}
+              >
+                {showPdf ? 'Text only' : 'Show original'}
+              </button>
+            )}
+            <button aria-pressed={focus} onClick={() => setFocus(!focus)}>
+              {focus ? 'Exit focus' : 'Focus'}
+            </button>
+          </div>
+          {pdfPath && showPdf && turns === base.current && current && (
+            <Suspense fallback={<p>Loading original…</p>}>
+              <PdfFollow
+                key={pdfPath}
+                path={pdfPath}
+                page={Number(current.who.split(' ')[1])}
+                turns={turns}
+                pos={pos}
+                active={line ? -1 : active}
+                follow={following}
+                onRead={(v) => {
+                  follow(true);
+                  readFrom(v);
+                }}
+              />
+            </Suspense>
+          )}
+          <p className="spoken" ref={spoken} key={pos + '-' + line}>
+            {tokens.map(({ value, at }, i) => (
+              <span key={at}>
+                {i ? ' ' : ''}
+                <span
+                  data-word={at}
+                  role="button"
+                  tabIndex={at === (active >= 0 ? active : 0) ? 0 : -1}
+                  aria-current={active === at ? 'true' : undefined}
+                  className={
+                    active === at
+                      ? 'is-spoken'
+                      : !line &&
+                          active < 0 &&
+                          chosen?.i === pos &&
+                          chosen.at === at
+                        ? 'word-picked'
+                        : ''
+                  }
+                  onClick={() => tapWord(pos, at)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      tapWord(pos, at);
                     }
-                    onClick={() => {
-                      const target = { i: pos, at };
-                      pick(target);
-                      if (awaitWord) readFrom(target);
-                    }}
-                  >
-                    {value}
-                  </span>
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const to = tokens[i + (e.key === 'ArrowRight' ? 1 : -1)];
+                      if (to)
+                        spoken.current
+                          ?.querySelector<HTMLElement>(
+                            '[data-word="' + to.at + '"]',
+                          )
+                          ?.focus();
+                    }
+                  }}
+                >
+                  {value}
                 </span>
-              ))}
+              </span>
+            ))}
+          </p>
+          <p className="reader-hint">
+            Tap a word to read from there. Highlight timing is estimated from
+            the audio.
           </p>
           {!line && current && (
             <div className="word-panel">
@@ -1319,8 +1483,8 @@ export function Studio() {
                 </button>
               </form>
               <p>
-                Say “Hey Tutor, read from” and quote a few words. Or tap a word
-                and say “Hey Tutor, read from this word”.
+                Say “Hey Tutor, read from” and quote a few words. Tap any spoken
+                word to jump straight to it.
               </p>
               {current.table && (
                 <details>

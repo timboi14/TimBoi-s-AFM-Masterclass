@@ -310,7 +310,7 @@ export function HomePage() {
 
   return (
     <div className="home-v3">
-      <section className="home-v3__hero" aria-labelledby="home-title">
+      <section data-va-skip className="home-v3__hero" aria-labelledby="home-title">
         <picture aria-hidden="true" className="home-v3__hero-picture">
           <source srcSet="/spurs/home@2x.avif" type="image/avif" />
           <img

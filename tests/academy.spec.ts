@@ -227,3 +227,37 @@ test('voice interruption, follow-up, timed resume, and full text context', async
   await a.evaluate((e) => e.dispatchEvent(new Event('ended')));
   await expect(page.locator('.ac-player small')).toContainText('Finished');
 });
+
+test('tap the second repeated word and follow a seek at tablet sizes', async ({ page }) => {
+  test.setTimeout(120000);
+  const texts: string[] = [];
+  await page.addInitScript(() => {
+    const proto=HTMLMediaElement.prototype;
+    Object.defineProperty(proto,'duration',{get:()=>12});
+    Object.defineProperty(proto,'currentTime',{get(){return this.cursor||0},set(n){this.cursor=n;this.dispatchEvent(new Event('seeked'))}});
+    proto.play=async function(){this.dispatchEvent(new Event('playing'))};
+    proto.load=function(){this.currentTime=0};
+  });
+  await page.route('**/api/speech',r=>{
+    texts.push(r.request().postDataJSON().text);
+    return r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},body:'fixture'});
+  });
+  await page.route('**/api/coach',r=>r.fulfill({status:429}));
+  await page.setViewportSize({width:820,height:1180});
+  await page.goto('/academy?tab=listen');
+  await page.locator('.source-pick > summary').click({timeout:60000});
+  await page.getByText('Read a long question or pasted text').click();
+  await page.getByRole('textbox',{name:'Question paper text'}).fill('Cash fell. Cash rose by £1,000 after the new KPI was introduced.');
+  await page.getByText('Load text',{exact:true}).click();
+  await page.locator('.spoken [data-word]').filter({hasText:/^Cash$/}).nth(1).click();
+  await expect.poll(()=>texts[0]).toBe('Cash rose by £1,000 after the new KPI was introduced.');
+  await expect(page.locator('.ac-player small')).toContainText('Playing');
+  await expect(page.locator('.is-spoken')).toHaveAttribute('data-word','11');
+  await page.locator('.studio audio').evaluate((a:HTMLAudioElement)=>a.currentTime=11.99);
+  await expect(page.locator('.is-spoken')).toHaveText('introduced.');
+  await page.getByRole('button',{name:'Focus',exact:true}).click();
+  for(const [width,height] of [[768,1024],[1180,820],[580,800],[390,844]]){
+    await page.setViewportSize({width,height});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
+  }
+});

@@ -20,9 +20,9 @@ function ClassroomRoom({ academy = false }: { academy?: boolean } = {}) {
     <SectionShell pad="lg">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
         <div className="max-w-3xl">
-          <p className="text-xs font-black uppercase tracking-[.18em] text-primary">September study room · 14 papers · 42 questions</p>
+          <p className="text-xs font-black uppercase tracking-[.18em] text-primary">AFM practice archive · 14 papers · 42 questions</p>
           <h1 className="mt-3 font-display text-5xl text-ink sm:text-6xl">{academy ? 'Classroom 14' : 'AFM classroom'}</h1>
-          <p className="mt-4 text-muted">Learn through 44 slides, attempt before revealing help, then record the error to retry. Eight focused hours a day, Wednesday readiness and a lighter Thursday before Friday 11 September.</p>
+          <p className="mt-4 text-muted">Learn through 44 slides, attempt before revealing help, then record the error to retry. Use Both papers for your current schedule. Dates inside the archived material refer to an earlier sitting.</p>
         </div>
         <a className="btn btn-secondary" href={room} target="_blank" rel="noreferrer">Open full study room ↗</a>
       </div>
