@@ -1,4 +1,3 @@
-import { startSync } from '@/lib/progress-sync';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
@@ -197,6 +196,7 @@ function DeferredLegacyIconStyles() {
 }
 
 function DeferredPersonalisation() {
+  const route = useLocation();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -215,7 +215,7 @@ function DeferredPersonalisation() {
     };
   }, []);
 
-  if (!ready) return null;
+  if (!ready || ['/settings', '/study-room'].includes(route.pathname)) return null;
   return (
     <Suspense fallback={null}>
       <NameOverlay />
@@ -223,5 +223,3 @@ function DeferredPersonalisation() {
     </Suspense>
   );
 }
-
-void startSync();

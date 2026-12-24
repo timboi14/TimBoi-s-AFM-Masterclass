@@ -1,20 +1,15 @@
 import { SUBJECT } from '@/data/curriculum';
 
 const encoder = new TextEncoder();
-const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
-const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
 const types: Record<string,string> = {
   pdf:'application/pdf', json:'application/json', png:'image/png',
   xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
-export async function downloadBooks(input: string, progress: (message:string)=>void) {
-  const secret = input.trim();
-  const denied = 'That library key did not match. Check it and try again.';
-  if (!/^[\w-]{24}$/.test(secret)) throw Error(denied);
-  const token = hex(await digest('access-v1:'+SUBJECT+':'+secret));
-  const key = await crypto.subtle.importKey('raw',await digest('books-v1:'+SUBJECT+':'+secret),'AES-GCM',false,['decrypt']);
+export async function downloadBooks(access: import('./paired-access').BookAccess,progress:(message:string)=>void){
+  const {cipher:key,token}=access;
+  const denied='Sign in again to open these books.';
   const pieces: ArrayBuffer[] = [];
   let count = 1, completed = 0;
   async function get(i:number) {

@@ -8,8 +8,6 @@ type Access = { token:string; cipher:CryptoKey };
 const accessId='sync-access-'+SUBJECT, baseId='sync-base-'+SUBJECT;
 const allowed=/^(?:afm-classroom-|tba\.(?:aiMarker|diagnostic|debrief|drills|memorylab|mock|streak\.longest)|tba_(?:answer_plan|attempts|cards_|cbe_|debrief|drills|exam_|feyn_|library_|notesRead|palace_|points|practice_|scratch_|selfmark_|sh_progress|sr_|theoryRead|timer_pivots|warroom_|weakAreas|weekly_goal))/;
 const empty=():State=>({storage:{},events:[]});
-const encode=(s:string)=>new TextEncoder().encode(s);
-const digest=(s:string)=>crypto.subtle.digest('SHA-256',encode(s));
 const json=JSON.stringify;
 const same=(a:unknown,b:unknown)=>json(a)===json(b);
 const parse=(s?:string)=>{try{return JSON.parse(s!)}catch{return s}};
@@ -135,22 +133,14 @@ async function exchange(a:Access){
  }
  throw Error('conflict');
 }
-export async function syncNow(secret?:string,remember=false){
- if(busy||(!auth&&!secret))return;
+export async function syncNow(){
+ if(busy||!auth)return;
  busy=true;report('Syncing…');
  let message='';
  try{
-   let a=auth;
-   if(secret){
-     const key=secret.trim();
-     const token=Array.from(new Uint8Array(await digest('sync-access-v1:'+SUBJECT+':'+key)),x=>x.toString(16).padStart(2,'0')).join('');
-     const cipher=await crypto.subtle.importKey('raw',await digest('sync-data-v1:'+SUBJECT+':'+key),'AES-GCM',false,['encrypt','decrypt']);
-     a={token,cipher};
-   }
-   if(!a)return;
+   const a=auth;
    if(navigator.locks)await navigator.locks.request(baseId,()=>exchange(a!));else await exchange(a);
-   if(remember&&!await idb.put('meta',{key:accessId,auth:a}))throw Error('storage');
-   auth=a;retryAfter=0;
+   retryAfter=0;
    message='Synced at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
  }catch(e){
    retryAfter=Date.now()+60000;
@@ -165,7 +155,7 @@ export async function disconnect(){
 }
 export async function startSync(){
  auth=(await idb.get<{auth:Access}>('meta',accessId))?.auth;
- if(auth)void syncNow();
+ if(auth)await syncNow();
  const check=()=>{if(auth&&!busy&&Date.now()>retryAfter&&navigator.onLine&&document.visibilityState==='visible'&&(Date.now()-checked>60000||json(capture())!==last))void syncNow()};
  setInterval(check,5000);
  window.addEventListener('online',()=>void syncNow());

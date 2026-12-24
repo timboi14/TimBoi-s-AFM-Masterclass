@@ -1,5 +1,7 @@
+import { PairForm } from '@/components/PairForm';
+import { savedBooks, removeAccess } from '@/lib/paired-access';
 import { useSyncExternalStore } from 'react';
-import { disconnect, syncNow, snapshot, watch } from '@/lib/progress-sync';
+import { disconnect, snapshot, watch } from '@/lib/progress-sync';
 import { outline } from '@/data/study-outline';
 import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -91,11 +93,18 @@ export function StudyLibraryPage() {
     const refresh=()=>{setProgress(readProgress());setSettings(readPlanner())};
     window.addEventListener('progress-received',refresh);
     window.addEventListener('storage',refresh);
-    loadCatalogue()
-      .then(setCatalog)
-      .catch((e) => { if (!e.message.startsWith('Import your personal library')) setError(e.message); })
-      .finally(() => setLoading(false));
-    return ()=>{window.removeEventListener('progress-received',refresh);window.removeEventListener('storage',refresh)};
+    let active=true;
+    loadCatalogue().catch(async e=>{
+      const access=await savedBooks();
+      if(!access||!active)throw e;
+      const {downloadBooks}=await import('@/lib/private-books');
+      const files=await downloadBooks(access,setStage);
+      if(!await savedBooks())throw Error('Library locked.');
+      return importLibrary(files,true);
+    }).then(c=>{if(active)setCatalog(c)})
+      .catch(e=>{if(active&&!e.message.startsWith('Import your personal library'))setError(e.message)})
+      .finally(()=>{if(active)setLoading(false)});
+    return ()=>{active=false;window.removeEventListener('progress-received',refresh);window.removeEventListener('storage',refresh)};
   }, []);
 
   const catalog: Catalogue | null = useMemo(() => library || (loading ? null : {
@@ -120,26 +129,10 @@ export function StudyLibraryPage() {
     savePlanner(next);
   };
 
-  async function unlock(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form=new FormData(event.currentTarget);
-    event.currentTarget.reset();
-    setImporting(true); setError(''); setStage('Checking key…');
-    try {
-      const {downloadBooks}=await import('@/lib/private-books');
-      const files=await downloadBooks(String(form.get('key')),setStage);
-      const loaded=await importLibrary(files,form.has('keep'));
-      setCatalog(loaded);
-      if(form.has('sync'))await syncNow(String(form.get('key')),form.has('keep'));
-    } catch(e) {
-      setError(e instanceof Error && e.message.startsWith('That library key') ? e.message :
-        'Could not open the books. Check your connection and browser storage, then try again.');
-    } finally {setImporting(false);setStage('');}
-  }
-
   async function lock() {
     try {
       await disconnect();
+      await removeAccess();
       await forgetBooks();
       if ('BroadcastChannel' in window) new BroadcastChannel('study-books').postMessage('locked');
       window.location.reload();
@@ -251,7 +244,7 @@ export function StudyLibraryPage() {
       )}
       {loading && (
         <p className="sl-loading" role="status" data-va-skip>
-          Opening your library…
+          {stage || 'Opening your library…'}
         </p>
       )}
 
@@ -262,15 +255,7 @@ export function StudyLibraryPage() {
           </span>
           <h2>Unlock your {SUBJECT} library</h2>
           {task && <p><strong>{task.title}</strong> will open after unlocking.</p>}
-          <p>Use the same private key for AFM and APM. Your browser opens the encrypted books here.</p>
-          <form onSubmit={unlock} className="book-unlock">
-            <label>Library key<input required type="password" name="key" autoComplete="current-password" autoCapitalize="none" spellCheck={false} disabled={importing}/></label>
-            <label className="book-keep"><input type="checkbox" name="keep" disabled={importing}/> Keep books offline on this trusted device</label>
-            <p className="sl-muted">Anyone using this browser can read saved books. Leave unchecked to clear access on reload or tab close.</p>
-            <label className="book-keep"><input type="checkbox" defaultChecked name="sync" disabled={importing}/> Sync my progress with this key</label>
-            <p className="sl-muted">Keeping books offline also remembers sync access when enabled. Synced progress stays on this device.</p>
-            <button type="submit" className="sl-btn sl-btn--primary" disabled={importing}>{stage || 'Unlock books'}</button>
-          </form>
+          <PairForm/>
           <details className="sl-fold"><summary>Use a local folder instead</summary>
             <ImportButton importing={importing} onImport={doImport} primary />
             <p>Folder imports stay in this browser until removed.</p>

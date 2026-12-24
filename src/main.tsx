@@ -23,6 +23,11 @@ import { installGlobalHandlers } from '@/lib/observability';
 import { bootstrapData } from '@/lib/db/bootstrap';
 
 // Install Sentry/PostHog hooks if their env vars are set; no-op otherwise.
+import { finishPair } from '@/lib/paired-access';
+import { startSync } from '@/lib/progress-sync';
+void finishPair().then(handled=>{
+if(handled)return;
+void startSync();
 installGlobalHandlers();
 
 // Load the study event log, seed it on first run, mirror the streak and take
@@ -40,3 +45,5 @@ createRoot(rootEl).render(
     </ErrorBoundary>
   </StrictMode>
 );
+
+});

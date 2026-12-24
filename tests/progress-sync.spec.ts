@@ -5,6 +5,12 @@ test('two browsers merge study records, retry conflicts, remember access and dis
  let data:string|null=null,version=0,conflicts=0,auth='';
  const make=async()=>{
   const context=await browser.newContext({baseURL,serviceWorkers:'block'});
+  const subject=process.cwd().includes('apm-masterclass')?'APM':'AFM';
+  const other=subject==='APM'?'https://timboi14masterclass.vercel.app':'https://apm-masterclass.vercel.app';
+  await context.route(other+'/study-room**',route=>route.fulfill({contentType:'text/html',body:'<script>location.replace('+JSON.stringify(baseURL+'/study-room#connected')+')</script>'}));
+  await context.route('**/api/pair',route=>route.fulfill({headers:{'access-control-allow-origin':'*'},json:{
+    grant:{subject,books:'10'.repeat(32),sync:'20'.repeat(32),bookToken:'test',syncToken:'isolated'},ticket:'x'.repeat(43)
+  }}));
   await context.route('**/api/progress',async route=>{
     const r=route.request(),body=r.postDataJSON(),t=r.headers().authorization;
     const reply=(status:number,value={})=>route.fulfill({status,json:value,headers:{'access-control-allow-origin':'*'}});
@@ -22,8 +28,7 @@ test('two browsers merge study records, retry conflicts, remember access and dis
  const a=await make(),b=await make();
  const connect=async(p:typeof a)=>{
   await p.locator('#sync input[type=password]').fill('test-key-for-isolated-browser');
-  await p.locator('#sync input[type=checkbox]').check();
-  await p.getByRole('button',{name:'Enable sync'}).click();
+  await p.getByRole('button',{name:'Unlock AFM and APM'}).click();
   await expect(p.locator('#sync strong')).toContainText('Synced at',{timeout:30000});
  };
  const write=async(p:typeof a,id:string)=>p.evaluate(id=>{
