@@ -236,7 +236,7 @@ export function StudyLibraryPage() {
         ))}
       </nav>
 
-      {!document && <div className="sl-connect"><Link to="/settings#sync">Progress sync · {syncState.message} ↗</Link></div>}
+      {!document && <div className="sl-connect"><Link to="/academy">Both papers →</Link><Link to="/academy?tab=listen">Listen &amp; ask →</Link><Link to="/settings#sync">Progress sync · {syncState.message} ↗</Link></div>}
       {error && (
         <p className="sl-alert" role="alert" data-va-skip>
           {error}
@@ -818,6 +818,7 @@ function SourceWorkspace({
         <p className="sl-eyebrow">
           {doc.title} · {task ? `physical PDF pages ${task.start}–${task.end}` : `${doc.pages} pages / slides / sheets`}
         </p>
+        <Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${page}&end=${upper}`}>Listen to these pages →</Link>
         <h1 className="sl-workspace__title">{task?.title || doc.title}</h1>
         {doc.note && <p className="sl-muted">{doc.note}</p>}
         {task?.caution && <p className="sl-alert">{task.caution}</p>}

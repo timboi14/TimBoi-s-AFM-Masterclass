@@ -50,16 +50,16 @@ export function orderedTasks(tasks: StudyTask[], p: Progress, now = Date.now()):
  });
 }
 export interface PlanSlot { date: string; start: string; minutes: number; tasks: { task: StudyTask; minutes: number; continuation: boolean }[]; }
-export function buildPlan(tasks: StudyTask[], p: Progress, settings: PlannerSettings, from = new Date()): { slots: PlanSlot[]; backlogMinutes: number; capacity: number; required: number } {
+export function buildPlan(tasks: StudyTask[], p: Progress, settings: PlannerSettings, from = new Date(), subject = SUBJECT): { slots: PlanSlot[]; backlogMinutes: number; capacity: number; required: number } {
  const queue = orderedTasks(tasks,p,from.getTime()); let index=0, consumed=0;
  const slots: PlanSlot[]=[]; const end = new Date(`${settings.examDate}T00:00:00`); const day=new Date(from); day.setHours(0,0,0,0);
  let capacity=0; const required=queue.reduce((n,t)=>n+t.minutes,0);
  for(let i=0;i<400 && day<end;i++,day.setDate(day.getDate()+1)) {
-  const dow=day.getDay(); const weekday= SUBJECT==='APM' ? [1,3].includes(dow) : [2,4].includes(dow);
+  const dow=day.getDay(); const weekday= subject==='APM' ? [1,3].includes(dow) : [2,4].includes(dow);
   const minutes = dow===6 ? settings.saturdayMinutes : dow===0 ? settings.sundayMinutes : weekday ? settings.weekdayMinutes : 0;
   if(!Number.isFinite(minutes)||minutes<=0)continue;
   const evening = /^\d{2}:\d{2}$/.test(settings.eveningStart) ? (settings.eveningStart < '19:00' ? '19:00' : settings.eveningStart > '21:00' ? '21:00' : settings.eveningStart) : '19:30';
-  const start = dow===6 ? (SUBJECT==='APM'?'09:00':'14:00') : dow===0 ? (SUBJECT==='APM'?'09:00':'14:00') : evening;
+  const start = dow===6 ? (subject==='APM'?'09:00':'14:00') : dow===0 ? (subject==='APM'?'09:00':'14:00') : evening;
   if(day.toDateString()===from.toDateString() && new Date(`${localDate(day)}T${start}:00`) < from) continue;
   capacity+=minutes;
   let left=minutes; const assigned: PlanSlot['tasks']=[];
@@ -112,10 +112,10 @@ export async function loadPages(doc:SourceDoc):Promise<SourcePage[]> { return JS
 export async function originalUrl(doc:SourceDoc):Promise<string>{return URL.createObjectURL(await readFile(doc.original));}
 
 /** Download floating local study sessions for the user's Gaborone schedule. */
-export function downloadCalendar(slots: PlanSlot[]): void {
+export function downloadCalendar(slots: (PlanSlot & {subject?:string})[], label=SUBJECT): void {
  const escape=(s:string)=>s.replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
  const stamp=(d:Date)=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TimBoi Academy//Personal Study Plan//EN','CALSCALE:GREGORIAN'];
- for(const slot of slots){const start=new Date(`${slot.date}T${slot.start}:00+02:00`);const end=new Date(start.getTime()+slot.minutes*60000);lines.push('BEGIN:VEVENT',`UID:${SUBJECT}-${slot.date}@timboi-academy`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(start)}`,`DTEND:${stamp(end)}`,`SUMMARY:${SUBJECT} study session`,`DESCRIPTION:${escape(slot.tasks.map(a=>`${a.continuation?'Continue: ':''}${a.task.title} (${a.minutes} min)`).join('\n')||'Review buffer or mixed practice')}`,'END:VEVENT');}
- lines.push('END:VCALENDAR');const url=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`${SUBJECT}-March-2027-study-plan.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ for(const slot of slots){const start=new Date(`${slot.date}T${slot.start}:00+02:00`);const end=new Date(start.getTime()+slot.minutes*60000);lines.push('BEGIN:VEVENT',`UID:${slot.subject||SUBJECT}-${slot.date}@timboi-academy`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(start)}`,`DTEND:${stamp(end)}`,`SUMMARY:${slot.subject||SUBJECT} study session`,`DESCRIPTION:${escape(slot.tasks.map(a=>`${a.continuation?'Continue: ':''}${a.task.title} (${a.minutes} min)`).join('\n')||'Review buffer or mixed practice')}`,'END:VEVENT');}
+ lines.push('END:VCALENDAR');const url=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`${label}-March-2027-study-plan.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

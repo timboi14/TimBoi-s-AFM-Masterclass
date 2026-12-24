@@ -30,6 +30,7 @@ const lazyWithRetry = <T extends React.ComponentType<unknown>>(
 const lazyNamed = <K extends string>(loader: () => Promise<Record<K, React.ComponentType<unknown>>>, name: K) =>
   lazyWithRetry(() => loader().then((m) => ({ default: m[name] })));
 
+const Academy = lazyNamed(() => import('@/pages/Academy'), 'Academy');
 const StudyLibraryPage = lazyNamed(() => import('@/pages/StudyLibrary'), 'StudyLibraryPage');
 
 const NameOverlay = lazyNamed(() => import('@/NameOverlay'), 'NameOverlay');
@@ -105,6 +106,7 @@ export default function App() {
             element={
               <Suspense fallback={<RouteFallback />}>
                 <Routes>
+                  <Route path="/academy" element={<Academy />} />
                   <Route path="/study-room" element={<StudyLibraryPage />} />
                   <Route path="/topic/:id" element={<TopicPage />} />
                   <Route path="/practice" element={<PracticePage />} />
@@ -215,7 +217,7 @@ function DeferredPersonalisation() {
     };
   }, []);
 
-  if (!ready || ['/settings', '/study-room'].includes(route.pathname)) return null;
+  if (!ready || ['/settings', '/study-room', '/academy'].includes(route.pathname)) return null;
   return (
     <Suspense fallback={null}>
       <NameOverlay />

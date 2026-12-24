@@ -5,7 +5,7 @@ import { idb } from './db/idb';
 const apm='https://apm-masterclass.vercel.app';
 const companion=SUBJECT==='APM'?'https://timboi14masterclass.vercel.app':apm;
 const keyId='paired-books-'+SUBJECT;
-type Grant={subject:string;books:string;bookToken:string;sync:string;syncToken:string};
+type Grant={otherSync?:string;otherToken?:string;subject:string;books:string;bookToken:string;sync:string;syncToken:string};
 export type BookAccess={cipher:CryptoKey;token:string};
 export const savedBooks=async()=> (await idb.get<{auth:BookAccess}>('meta',keyId))?.auth;
 export const removeAccess=()=>idb.delete('meta',keyId);
@@ -21,7 +21,9 @@ async function accept(body:{password:string}|{ticket:string}){
  const importKey=(hex:string,uses:KeyUsage[])=>crypto.subtle.importKey('raw',Uint8Array.from(hex.match(/../g)!,s=>parseInt(s,16)),'AES-GCM',false,uses);
  const book={token:grant.bookToken,cipher:await importKey(grant.books,['decrypt'])};
  const sync={token:grant.syncToken,cipher:await importKey(grant.sync,['encrypt','decrypt'])};
- if(!await idb.putMany('meta',[{key:keyId,auth:book},{key:'sync-access-'+SUBJECT,auth:sync}]))throw Error('Enable browser storage to stay signed in.');
+ const records=[{key:keyId,auth:book},{key:'sync-access-'+SUBJECT,auth:sync}];
+ if(grant.otherSync&&grant.otherToken)records.push({key:'partner-sync-'+SUBJECT,auth:{token:grant.otherToken,cipher:await importKey(grant.otherSync,['encrypt','decrypt'])}});
+ if(!await idb.putMany('meta',records))throw Error('Enable browser storage to stay signed in.');
  return ticket;
 }
 

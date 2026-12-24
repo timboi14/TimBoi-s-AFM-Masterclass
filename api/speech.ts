@@ -18,6 +18,18 @@ function localQuota(ip: string, day: number, chars: number): boolean {
 }
 const reply = (message: string, status: number) => new Response(message, {status, headers:{'cache-control':'no-store'}});
 export default async function handler(req: Request): Promise<Response> {
+  const partner=req.headers.get('origin')==='https://apm-masterclass.vercel.app';
+  if(!partner)return speak(req);
+  const result=req.method==='OPTIONS'?new Response(null,{status:204}):await speak(req);
+  const headers=new Headers(result.headers);
+  headers.set('Access-Control-Allow-Origin','https://apm-masterclass.vercel.app');
+  headers.set('Access-Control-Allow-Methods','POST, OPTIONS, GET');
+  headers.set('Access-Control-Allow-Headers','Content-Type');
+  headers.set('Cross-Origin-Resource-Policy','cross-origin');
+  headers.set('Vary','Origin');
+  return new Response(result.body,{status:result.status,headers});
+}
+async function speak(req: Request): Promise<Response> {
   const key = process.env.GEMINI_API_KEY;
   const redis = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -26,7 +38,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return reply('Method not allowed',405);
   if (!key) return reply('Google speech is unavailable. Choose a browser voice.',503);
   const origin = req.headers.get('origin');
-  if (origin && origin !== new URL(req.url).origin) return reply('Origin not allowed',403);
+  if (origin && origin !== 'https://apm-masterclass.vercel.app' && origin !== new URL(req.url).origin) return reply('Origin not allowed',403);
   if (Number(req.headers.get('content-length')) > 12000) return reply('Text too long',413);
   let body;
   try { const raw=await req.text(); if(raw.length>12000)return reply('Text too long',413); body=JSON.parse(raw); } catch {return reply('Invalid request',400);}

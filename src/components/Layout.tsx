@@ -1,3 +1,4 @@
+import '@/styles/academy.css';
 import { NavLink, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { store, useStore, tierFor } from '@/lib/store';
@@ -29,7 +30,7 @@ type NavItem = {
 // under More, keeping the global chrome calm without hiding the depth.
 const PRIMARY_NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: 'home' },
-  { to: '/study-room', label: 'My study plan', icon: 'book', matches: ['/study-room'] },
+  { to: '/academy', label: 'Both papers', icon: 'book', matches: ['/academy'] },
   { to: '/classroom-14', label: 'Classroom 14', icon: 'book', matches: ['/classroom-14'] },
   { to: '/classroom', label: 'Classroom', icon: 'book', matches: ['/classroom'] },
   { to: '/course', label: 'Learn', icon: 'graduation', matches: ['/course', '/champions-league', '/topic'] },
@@ -40,6 +41,7 @@ const PRIMARY_NAV: NavItem[] = [
 ];
 
 const MORE_NAV: NavItem[] = [
+  { to: '/study-room', label: 'Study room', icon: 'book', matches: ['/study-room'] },
   { to: '/ke-finesse', label: 'ke finesse', icon: 'wand', matches: ['/ke-finesse'] },
   { to: '/leave-it-to-us', label: 'Leave it to us', icon: 'sparkles', matches: ['/leave-it-to-us'] },
   { to: '/start', label: 'Start here', icon: 'compass', matches: ['/start'] },
@@ -217,6 +219,7 @@ export function Layout() {
                 </div>
               </div>
             </NavLink>
+            <a className="academy-switch" href="https://apm-masterclass.vercel.app/" aria-label="Switch to APM">APM ↗</a>
 
             <div className="ml-auto hidden md:flex items-center gap-2">
               <span className="chip">
@@ -366,7 +369,7 @@ export function Layout() {
 
       {/* Global voice-enabled coach + voice stop button + keyboard help */}
       <BottomTabs />
-      <DeferredCoach />
+      {location.pathname !== '/academy' && <DeferredCoach />}
       <StopVoice />
       <KeyboardHelp />
     </div>

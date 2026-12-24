@@ -348,9 +348,9 @@ export function HomePage() {
             Work through the numbers, test the assumptions and turn your valuation into board advice.
           </p>
           <div className="home-v3__hero-actions">
-            <Link to="/study-room" className="home-v3__button home-v3__button--gold">
+            <Link to="/academy" className="home-v3__button home-v3__button--gold">
               <AppIcon name="zap" size={16} />
-              Open my study plan
+              AFM + APM planner
             </Link>
             <Link to="/past-papers" className="home-v3__button home-v3__button--glass">
               Sit a past paper <AppIcon name="arrowRight" size={16} />
@@ -378,7 +378,7 @@ export function HomePage() {
         <nav className="match-tools" aria-label="Study shortcuts">
           <Link to="/study-room?tab=Learn"><BookOpen />Chapter guides</Link>
           <Link to="/practice"><Timer />Practice</Link>
-          <Link to="/memory-lab"><Layers />Flashcards</Link>
+          <Link to="/academy?tab=listen"><Layers />Listen</Link>
           <Link to="/study-room?tab=Sources"><Library />My books</Link>
         </nav>
       </section>

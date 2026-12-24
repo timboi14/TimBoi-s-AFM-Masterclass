@@ -6,7 +6,7 @@ import { getEvents, importEvents, initEvents, type StudyEvent } from './db/event
 type State = { storage: Record<string,string>; events: StudyEvent[] };
 type Access = { token:string; cipher:CryptoKey };
 const accessId='sync-access-'+SUBJECT, baseId='sync-base-'+SUBJECT;
-const allowed=/^(?:afm-classroom-|tba\.(?:aiMarker|diagnostic|debrief|drills|memorylab|mock|streak\.longest)|tba_(?:answer_plan|attempts|cards_|cbe_|debrief|drills|exam_|feyn_|library_|notesRead|palace_|points|practice_|scratch_|selfmark_|sh_progress|sr_|theoryRead|timer_pivots|warroom_|weakAreas|weekly_goal))/;
+const allowed=/^(?:afm-classroom-|tba\.(?:aiMarker|diagnostic|debrief|drills|memorylab|mock|streak\.longest)|tba_(?:listen_|answer_plan|attempts|cards_|cbe_|debrief|drills|exam_|feyn_|library_|notesRead|palace_|points|practice_|scratch_|selfmark_|sh_progress|sr_|theoryRead|timer_pivots|warroom_|weakAreas|weekly_goal))/;
 const empty=():State=>({storage:{},events:[]});
 const json=JSON.stringify;
 const same=(a:unknown,b:unknown)=>json(a)===json(b);
@@ -150,7 +150,7 @@ export async function syncNow(){
 }
 export async function disconnect(){
  if(busy)throw Error('Wait for sync to finish.');
- auth=undefined;await idb.delete('meta',accessId);report('Sync is off',false);
+ auth=undefined;await idb.delete('meta','partner-sync-'+SUBJECT);await idb.delete('meta',accessId);report('Sync is off',false);
  if('BroadcastChannel' in window){const c=new BroadcastChannel(accessId);c.postMessage('stop');c.close()}
 }
 export async function startSync(){
@@ -162,4 +162,19 @@ export async function startSync(){
  window.addEventListener('focus',()=>void syncNow());
  document.addEventListener('visibilitychange',()=>{if(auth&&!busy&&(document.visibilityState==='visible'||json(capture())!==last))void syncNow()});
  if('BroadcastChannel' in window){const c=new BroadcastChannel(accessId);c.onmessage=()=>{auth=undefined;report('Sync is off',false)}}
+}
+
+// The companion snapshot is read without importing its events or answers into this subject.
+export async function partnerState(settings?:Record<string,unknown>){
+ const subject=SUBJECT==='APM'?'AFM':'APM';
+ const access=(await idb.get<{auth:Access}>('meta','partner-sync-'+SUBJECT))?.auth;
+ if(!access)return null;
+ const {data,version}=await request(access,{subject,action:'read'});
+ const state:State=data?await open(data,access.cipher):empty();
+ const planKey='tba_library_plan_'+subject.toLowerCase()+'_v1';
+ if(settings){
+   state.storage[planKey]=json({...parse(state.storage[planKey]),...settings});
+   await request(access,{subject,action:'write',version,data:await seal(state,access.cipher)});
+ }
+ return {progress:parse(state.storage['tba_library_'+subject.toLowerCase()+'_v1'])||{},settings:parse(state.storage[planKey])||{},events:state.events};
 }
