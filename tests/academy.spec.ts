@@ -298,3 +298,34 @@ test('tap the second repeated word and follow a seek at tablet sizes', async ({
     ).toBe(0);
   }
 });
+test('spoken coaching retries weak reasoning and checks independent recall the next day',async({page})=>{
+  test.setTimeout(90000);
+  const replies=['QUESTION\nWhich assumption matters most?', 'RETRY\nCheck the baseline. Why is the comparison fair?', 'CLEAR\nYou justified the relevant baseline.', 'QUESTION\nWhat if the comparison period changes?', 'CLEAR\nYou adjusted consistently.'];
+  const modes:string[]=[];
+  await page.route('**/api/speech',r=>r.fulfill({status:429,headers:{'Access-Control-Allow-Origin':'*'}}));
+  await page.route('**/api/coach',r=>{
+    const data=r.request().postDataJSON();
+    modes.push(data.studio+':'+JSON.parse(data.partRequirement).task);
+    return r.fulfill({body:replies.shift()});
+  });
+  await page.goto('/academy?tab=listen&chapter=0');
+  const start=page.getByRole('button',{name:'Challenge me',exact:true});
+  const answer=async(text:string)=>{
+    await page.getByLabel('Ask your tutor',{exact:true}).fill(text);
+    await page.getByRole('button',{name:'Ask',exact:true}).click();
+  };
+  await start.click();
+  await expect(page.locator('.chat-log').getByText(/Which assumption matters/)).toBeVisible();
+  await answer('I have no idea');
+  await expect(page.locator('.chat-log').getByText(/Check the baseline/)).toBeVisible();
+  await answer('Compare using the same period and price base.');
+  await expect(page.getByText(/Explained once/)).toBeVisible();
+  await page.addInitScript(()=>{const now=Date.now();Date.now=()=>now+90000000});
+  await page.reload();
+  await expect(page.getByText(/Review weak spots · 1 due/)).toBeVisible();
+  await start.click();
+  await expect(page.locator('.chat-log').getByText(/comparison period changes/)).toBeVisible();
+  await answer('Adjust periods for seasonality before comparing.');
+  await expect(page.getByText(/Explained independently/)).toBeVisible();
+  expect(modes).toEqual(['challenge:START','challenge:CHECK','challenge:CHECK','challenge:START','challenge:CHECK']);
+});

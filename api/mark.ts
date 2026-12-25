@@ -443,7 +443,7 @@ function buildPrompt(b: MarkRequest): string {
       ? b.markingPoints
           .map((m) => `- (${m.marks} mark${m.marks === 1 ? '' : 's'}) ${m.description}`)
           .join('\n')
-      : '(No per-mark marking points were provided. Mark holistically against the requirement.)';
+      : '(No per-mark marking points were provided. Check for an embedded marking scheme in the supplied solution first. Use only its explicit allocations for this part. Where unavailable, label any score as a provisional estimate and separate coaching advice from published criteria. Never attribute publisher guidance to ACCA.)';
 
   const examinerNotes = b.examinerCommentary?.trim()
     ? `EXAMINER NOTES (verbatim from ACCA examiner report):\n${b.examinerCommentary.trim()}`

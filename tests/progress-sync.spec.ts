@@ -34,6 +34,7 @@ test('two browsers merge study records, retry conflicts, remember access and dis
  const write=async(p:typeof a,id:string)=>p.evaluate(id=>{
   localStorage.setItem('tba_fanName',id);
   if(id==='alpha'){
+    localStorage.setItem('tba_listen_test',JSON.stringify({reviews:{lesson:{reviewDue:1,updatedAt:1,focus:'baseline check'}}}));
     localStorage.setItem('tba_cbe_alpha__example',JSON.stringify({word:'board report'}));
     localStorage.setItem('tba.memorylab.leitner.v1',JSON.stringify([{id:'first',box:3}]));
   }
@@ -43,6 +44,7 @@ test('two browsers merge study records, retry conflicts, remember access and dis
  await write(b,'beta');await connect(b);
  const records=async(p:typeof a)=>p.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('tba_library_test')||'{}')).sort());
  expect(await records(b)).toEqual(['alpha','beta']);
+ expect(await b.evaluate(()=>localStorage.getItem('tba_listen_test'))).toContain('baseline check');
  expect(await b.evaluate(()=>localStorage.getItem('tba_cbe_beta__example'))).toContain('board report');
  expect(await b.evaluate(()=>localStorage.getItem('tba.memorylab.leitner.v1'))).toContain('first');
  expect(await b.evaluate(()=>localStorage.getItem('tba_fanName'))).toBe('beta');

@@ -16,6 +16,7 @@ import {
   emptyProgress,
   importLibrary, forgetBooks,
   loadCatalogue,
+  casePages,
   loadPages,
   originalUrl,
   readFile,
@@ -656,7 +657,7 @@ function SourceWorkspace({
   const [page, setPage] = useState(initialPage);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
-  const [showAnswer, setShowAnswer] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(!!task?.answerStart && initialPage >= task.answerStart);
   const [view, setView] = useState<'text' | 'original'>('text');
   const [score, setScore] = useState('');
   const [available, setAvailable] = useState('');
@@ -687,7 +688,7 @@ function SourceWorkspace({
     let objectUrl = '';
     loadPages(doc)
       .then((p) => {
-        if (active) setPages(p);
+        if (active) setPages(casePages(doc,p,task));
       })
       .catch((e) => setError(e.message));
     originalUrl(doc)
@@ -701,7 +702,7 @@ function SourceWorkspace({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [doc]);
+  }, [doc,task]);
 
   useEffect(() => {
     if (!started) return;
@@ -818,8 +819,8 @@ function SourceWorkspace({
         <p className="sl-eyebrow">
           {doc.title} · {task ? `physical PDF pages ${task.start}–${task.end}` : `${doc.pages} pages / slides / sheets`}
         </p>
-        <Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${page}&end=${upper}`}>Listen from here →</Link>
-        {task?.kind==='practice'&&<Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${task.start}&end=${task.end}&original=1`}>Read full question aloud</Link>}
+        <Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${page}&end=${upper}${task?.kind==='practice'?'&task='+task.id:''}`}>Listen from here →</Link>
+        {task?.kind==='practice'&&<Link className="sl-btn" to={`/academy?tab=listen&source=${doc.id}&page=${task.start}&end=${task.end}&original=1&task=${task.id}`}>Read full question aloud</Link>}
         <h1 className="sl-workspace__title">{task?.title || doc.title}</h1>
         {doc.note && <p className="sl-muted">{doc.note}</p>}
         {task?.caution && <p className="sl-alert">{task.caution}</p>}

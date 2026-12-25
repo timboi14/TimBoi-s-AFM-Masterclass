@@ -10,8 +10,9 @@ import {
   Send,
   Headphones,
 } from 'lucide-react';
+import { teachBack } from '@/data/teach-back';
 import { MODULES, SUBJECT } from '@/data/curriculum';
-import { loadCatalogue, loadPages } from '@/lib/study-library';
+import { casePages, loadCatalogue, loadPages } from '@/lib/study-library';
 import { recordEvent } from '@/lib/db/events';
 
 import { useHandsFree } from '@/lib/useHandsFree';
@@ -62,11 +63,41 @@ export function Studio() {
     source = params.get('source'),
     page = Number(params.get('page') || 1);
   const practice = params.get('practice');
+  const taskId = params.get('task');
+  const evidence = useRef('');
+  const [challenge, setChallenge] = useState('');
+  const [reviews, setReviews] = useState<
+    Record<
+      string,
+      {
+        title: string;
+        query: string;
+        focus: string;
+        reviewDue: number;
+        updatedAt: number;
+        passed: boolean;
+      }
+    >
+  >(() => saved().reviews || {});
+  useEffect(() => {
+    const refresh = () => setReviews(saved().reviews || {});
+    window.addEventListener('progress-received', refresh);
+    return () => window.removeEventListener('progress-received', refresh);
+  }, []);
+  const due = Object.entries(reviews)
+    .filter(([, v]) => v.reviewDue > 0)
+    .sort((a, b) => a[1].reviewDue - b[1].reviewDue);
   const id = practice
     ? 'practice-' + practice
     : source
-      ? source + '-' + page + '-' + params.get('end')
+      ? source +
+        '-' +
+        page +
+        '-' +
+        params.get('end') +
+        (taskId ? '-' + taskId : '')
       : mod.id;
+  const exercise = !practice && !source ? teachBack[mod.id] : undefined;
   const [limit, showMore] = useState(100);
   const [title, setTitle] = useState(mod.title),
     [turns, setTurns] = useState<Turn[]>([]),
@@ -343,6 +374,7 @@ export function Studio() {
     setMode('Listening');
   }
   function continueLesson() {
+    setChallenge('');
     cancelCoach();
     resumeAfter.current = false;
     const pendingGuide = interruptedGuide.current;
@@ -492,7 +524,24 @@ export function Studio() {
         void coach(true);
         return;
       }
-      resumeAfter.current = true;
+      if (
+        /^(challenge me|test me|quiz me|try again|review my weak spots)$/.test(
+          cmd,
+        )
+      ) {
+        if (cmd === 'review my weak spots' && due.length && due[0][0] !== id) {
+          openReview(due[0][0], due[0][1].query);
+          return;
+        }
+        void coach(false, 'Challenge me', true, true);
+        return;
+      }
+      if (cmd === 'end challenge') {
+        setChallenge('');
+        continueLesson();
+        return;
+      }
+      resumeAfter.current = !challenge;
       void coach(false, text, true);
     },
   });
@@ -602,6 +651,8 @@ export function Studio() {
     controller.current?.abort();
     busy(false);
     history([]);
+    setChallenge('');
+    evidence.current = '';
     question('');
     error('');
   }
@@ -663,15 +714,38 @@ export function Studio() {
           })),
         ].flatMap((t) => readingTurns(t.text, t.who));
       } else if (source) {
-        const doc = (await loadCatalogue()).documents.find(
-          (d) => d.id === source,
-        );
+        const catalogue = await loadCatalogue();
+        const doc = catalogue.documents.find((d) => d.id === source);
         if (!doc) throw Error('Open your books in the study room first.');
-        const pages = await loadPages(doc);
+        const task = catalogue.tasks.find(
+          (t) => t.id === taskId && t.source === doc.id,
+        );
+        const pages = casePages(doc, await loadPages(doc), task);
         if (!alive) return;
+        if (task?.answerStart && task.answerEnd) {
+          const answer = pages
+            .filter(
+              (p) => p.page >= task.answerStart! && p.page <= task.answerEnd!,
+            )
+            .map((p) => 'PDF ' + p.page + ' ' + p.text)
+            .join('\n');
+          const guide = answer.search(
+            /(?:ACCA|Kaplan)\s*marking\s*(?:scheme|guide)/i,
+          );
+          evidence.current =
+            '\nKit answer excerpt pp. ' +
+            task.answerStart +
+            '–' +
+            task.answerEnd +
+            ': ' +
+            answer.slice(0, 1250) +
+            (guide < 0
+              ? ''
+              : '\nScheme excerpt: ' + answer.slice(guide, guide + 2550));
+        }
         if (doc.kind === 'pdf') setPdfPath(doc.original);
         const end = Math.min(doc.pages, Number(params.get('end') || page));
-        setTitle(doc.title + ' · pp. ' + page + '–' + end);
+        setTitle((task?.title || doc.title) + ' · pp. ' + page + '–' + end);
         content = pages
           .filter((p) => p.page >= page && p.page <= end)
           .flatMap((p) => readingTurns(p.text, 'Page ' + p.page));
@@ -688,6 +762,7 @@ export function Studio() {
         temporary || params.has('original') ? {} : saved()[id] || {};
       const sequence = state.episode?.length ? state.episode : content;
       resume.current = state.originalPosition || 0;
+      setLoadedId(id);
       setTurns(sequence);
       lessonIndex.current = Math.min(sequence.length - 1, state.position || 0);
       setPos(lessonIndex.current);
@@ -925,7 +1000,27 @@ export function Studio() {
       error('Could not start dictation.');
     }
   }
-  async function coach(episode: boolean, spoken = ask, voiceRequest = false) {
+  const pendingReview = useRef('');
+  const [loadedId, setLoadedId] = useState('');
+  function openReview(key: string, query: string) {
+    pendingReview.current = key;
+    setParams(query);
+  }
+  useEffect(() => {
+    if (loadedId === id && pendingReview.current === id && turns.length) {
+      pendingReview.current = '';
+      void coach(false, 'Challenge me', false, true);
+    }
+  }, [turns, id, loadedId]);
+  async function coach(
+    episode: boolean,
+    spoken = ask,
+    voiceRequest = false,
+    start = false,
+  ) {
+    const testing = !episode && (start || !!challenge);
+    if (testing) resumeAfter.current = false;
+    if (episode) setChallenge('');
     if ((!voiceRequest && thinking) || (!episode && !spoken.trim())) return;
     silence();
     stop();
@@ -944,23 +1039,34 @@ export function Studio() {
         headers: { 'Content-Type': 'application/json' },
         signal: c.signal,
         body: JSON.stringify({
-          studio: episode ? 'episode' : 'chat',
+          studio: testing ? 'challenge' : episode ? 'episode' : 'chat',
           paperName: title,
           paperSession: 'March 2027',
-          paperContext: excerpt,
-          partRequirement: episode
-            ? 'Make a discussion of this section.'
-            : JSON.stringify({
-                history: chat
-                  .slice(-6)
-                  .map((t) => ({ ...t, text: t.text.slice(0, 500) })),
-                current: {
-                  who: turns[pos]?.who,
-                  text: turns[pos]?.text,
-                  insight: note.slice(0, 450),
-                },
-                question: spoken.slice(0, 1600),
-              }),
+          paperContext: excerpt + (testing ? evidence.current : ''),
+          partRequirement: testing
+            ? JSON.stringify({
+                task: start ? 'START' : 'CHECK',
+                tutorExercise: !temporary && exercise ? exercise : undefined,
+                previous: start ? reviews[id]?.focus : challenge,
+                passage: turns[pos]?.text.slice(0, 900),
+                answer: start ? '' : spoken.slice(0, 1800),
+                prior: start
+                  ? []
+                  : chat.slice(-4).map((t) => t.text.slice(0, 400)),
+              })
+            : episode
+              ? 'Make a discussion of this section.'
+              : JSON.stringify({
+                  history: chat
+                    .slice(-6)
+                    .map((t) => ({ ...t, text: t.text.slice(0, 500) })),
+                  current: {
+                    who: turns[pos]?.who,
+                    text: turns[pos]?.text,
+                    insight: note.slice(0, 450),
+                  },
+                  question: spoken.slice(0, 1600),
+                }),
         }),
       });
       if (!r.ok)
@@ -969,8 +1075,50 @@ export function Studio() {
             ? 'Daily coach limit reached. You can still play the lesson.'
             : 'The AI coach is unavailable. Please retry.',
         );
-      const text = (await r.text()).trim();
+      let text = (await r.text()).trim();
       if (c.signal.aborted) return;
+      if (testing) {
+        const match = text.match(
+          /^(QUESTION|RETRY|CLEAR|UNCERTAIN)\s*\n([\s\S]+)$/,
+        );
+        if (!match || (start && match[1] === 'CLEAR'))
+          throw Error('No reliable assessment returned. Try again.');
+        const status = match[1];
+        text = match[2].trim();
+        const passed = status === 'CLEAR';
+        setChallenge(passed || status === 'UNCERTAIN' ? '' : text);
+        if (!temporary && status !== 'UNCERTAIN') {
+          const now = Date.now();
+          const prior = reviews[id];
+          const retained =
+            passed &&
+            prior?.passed &&
+            prior.reviewDue > 0 &&
+            prior.reviewDue <= now;
+          const query = new URLSearchParams(params);
+          for (const name of [...query.keys()]) {
+            if (!['tab','chapter','source','page','end','original','task','practice'].includes(name)) query.delete(name);
+          }
+          if (!practice && !source) query.set('chapter', String(chapter));
+          const record = {
+            title,
+            query: query.toString(),
+            updatedAt: now,
+            passed: status === 'QUESTION' ? !!prior?.passed : passed,
+            focus: (passed ? challenge : text).slice(0, 600),
+            reviewDue: retained
+              ? 0
+              : passed
+                ? now + 86400000
+                : status === 'QUESTION' && prior?.reviewDue
+                  ? prior.reviewDue
+                  : now,
+          };
+          const next = { ...saved().reviews, [id]: record };
+          save({ reviews: next });
+          setReviews(next);
+        }
+      }
       if (!text) throw Error('No coach response. Try again.');
       if (episode) {
         const script = text.split(/\n+/).flatMap((line) => {
@@ -1498,6 +1646,79 @@ export function Studio() {
             </div>
           )}
           <h2>Ask your tutor</h2>
+          {!temporary && exercise && (
+            <details key={mod.id}>
+              <summary>Practise offline · {mod.ref}</summary>
+              <p>{exercise[0]}</p>
+              <details>
+                <summary>Check your reasoning</summary>
+                <p>{exercise[1]}</p>
+              </details>
+            </details>
+          )}
+          <div className="ac-line">
+            <button
+              disabled={!current || thinking || listening}
+              onClick={() =>
+                challenge
+                  ? setChallenge('')
+                  : coach(false, 'Challenge me', false, true)
+              }
+            >
+              {challenge ? 'End challenge' : 'Challenge me'}
+            </button>
+            {taskId && evidence.current && (
+              <a
+                href={
+                  '/study-room?tab=Practice&task=' +
+                  encodeURIComponent(taskId) +
+                  '&page=' +
+                  evidence.current.match(/pp\. (\d+)/)?.[1]
+                }
+              >
+                Check kit answer ↗
+              </a>
+            )}
+          </div>
+          <p aria-live="polite">
+            {challenge
+              ? 'Explain your reasoning below or say “Hey Tutor” followed by your answer. Say “resume” to return to the lesson.'
+              : reviews[id]?.passed
+                ? reviews[id].reviewDue
+                  ? 'Explained once · revisit after 24 hours.'
+                  : 'Explained independently on two occasions.'
+                : 'Say “Hey Tutor, challenge me” to practise explaining a decision.'}
+          </p>
+          <small>
+            Challenges send your reasoning and relevant extracts, including
+            available kit answers, to DeepSeek. Feedback is coaching, not an
+            exam score.
+          </small>
+          {!!due.length && (
+            <details>
+              <summary>
+                Review weak spots ·{' '}
+                {due.filter(([, v]) => v.reviewDue <= Date.now()).length} due
+              </summary>
+              {due.map(([key, v]) => (
+                <p key={key}>
+                  <button
+                    disabled={thinking || listening}
+                    onClick={() =>
+                      key === id
+                        ? coach(false, 'Challenge me', false, true)
+                        : openReview(key, v.query)
+                    }
+                  >
+                    {v.title} ·{' '}
+                    {v.reviewDue <= Date.now()
+                      ? 'Retry'
+                      : new Date(v.reviewDue).toLocaleString()}
+                  </button>
+                </p>
+              ))}
+            </details>
+          )}
           <p>
             I can search the text of this selection, including the original
             behind a podcast. Ask about an exhibit, a page or a calculation.

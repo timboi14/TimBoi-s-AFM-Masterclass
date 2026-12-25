@@ -1,3 +1,4 @@
+import { kitHash, ranges } from '@/data/kit-ranges';
 import { recordEvent } from '@/lib/db/events';
 import { schedule, newCard, type FsrsCardState, type Rating } from '@/lib/fsrs';
 import { SUBJECT } from '@/data/curriculum';
@@ -97,12 +98,36 @@ export async function readFile(path:string):Promise<Blob> {
  try { const b=await stored(path);if(b)return b; }catch { /* local server remains usable */ }
  const r=await fetch(`/personal-library/${path}`);if(!r.ok || r.headers.get('content-type')?.includes('text/html'))throw new Error('Import your personal library folder to open these sources on this device.'); return r.blob();
 }
-export async function loadCatalogue():Promise<Catalogue>{ const c=JSON.parse(await (await readFile('catalog.json')).text());validateCatalogue(c);return c; }
+function applyRanges(c:Catalogue) {
+ const doc=c.documents.find(d=>d.sha256===kitHash);
+ if(!doc)return;
+ for(const task of c.tasks){
+  const r=ranges[task.id];
+  if(task.source===doc.id && Array.isArray(r) && task.start===r[0] && task.answerStart===r[4]){
+   task.end=r[2];
+   task.answerEnd=r[6];
+  }
+ }
+}
+
+// A kit page can contain two cases. Keep the complete PDF for visual inspection.
+export function casePages(doc: SourceDoc, pages: SourcePage[], task?: StudyTask){
+ if(!task || task.source!==doc.id || doc.sha256!==kitHash)return pages;
+ const r=ranges[task.id];
+ if(!Array.isArray(r) || task.start!==r[0] || task.answerStart!==r[4])return pages;
+ return pages.map(p=>{
+  const i=p.page>=r[4]?4:0;
+  if(p.page!==r[i] && p.page!==r[i+2])return p;
+  return {...p,text:p.text.slice(p.page===r[i]?r[i+1]:0,p.page===r[i+2]?r[i+3]:undefined)};
+ });
+}
+
+export async function loadCatalogue():Promise<Catalogue>{ const c=JSON.parse(await (await readFile('catalog.json')).text());validateCatalogue(c);applyRanges(c);return c; }
 export function validateCatalogue(c:Catalogue) { if(c.version!==1||c.subject!==SUBJECT||!Array.isArray(c.documents)||!Array.isArray(c.tasks))throw new Error(`Choose the ${SUBJECT} library folder.`);const ids=new Set(c.documents.map(d=>d.id));if(c.tasks.some(t=>!ids.has(t.source)||t.start<1||t.end<t.start))throw new Error('The library has invalid page references.'); }
 export async function importLibrary(files:File[],keep=true):Promise<Catalogue>{
  const byPath=new Map(files.map(f=>{ const path=f.webkitRelativePath || f.name;return [f.webkitRelativePath && path.includes('/')?path.substring(path.indexOf('/')+1):path,f];}));
  const manifest=byPath.get('catalog.json');if(!manifest)throw new Error('Select the whole subject library folder, including catalog.json.');
- const c:Catalogue=JSON.parse(await manifest.text());validateCatalogue(c);
+ const c:Catalogue=JSON.parse(await manifest.text());validateCatalogue(c);applyRanges(c);
  for(const doc of c.documents){const f=byPath.get(doc.original);if(!f || !byPath.get(doc.content))throw new Error(`Missing original or extracts: ${doc.title}`);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()))).map(b=>b.toString(16).padStart(2,'0')).join('');if(hash!==doc.sha256)throw new Error(`The original file does not match: ${doc.title}`);}
  if(!keep){temporary=byPath;return c;}
  const database=await db();await new Promise<void>((resolve,reject)=>{const tx=database.transaction('files','readwrite');for(const [path,file]of byPath)tx.objectStore('files').put(file,`${SUBJECT}/${path}`);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(new Error('Could not save the library. Check available browser storage.'));tx.onabort=()=>reject(new Error('Import interrupted. Previous library was preserved.'));});

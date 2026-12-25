@@ -51,7 +51,7 @@ function combine(base:any,local:any,remote:any,path:string):any {
  }
  if(local && remote && typeof local==='object'&&typeof remote==='object'&&!Array.isArray(local)&&!Array.isArray(remote)){
    if('front' in local && (local.fsrs || remote.fsrs))return (local.fsrs?.lastReviewedAt||0)>(remote.fsrs?.lastReviewedAt||0)?local:remote;
-   if('updatedAt' in local&&'updatedAt' in remote&&'sheet' in local)return local.updatedAt>=remote.updatedAt?local:remote;
+   if('updatedAt' in local&&'updatedAt' in remote&&('sheet' in local || 'reviewDue' in local))return local.updatedAt>=remote.updatedAt?local:remote;
    if(path.endsWith('.fsrs'))return (remote.lastReviewedAt||0)>(local.lastReviewedAt||0)?remote:local;
    return Object.fromEntries([...new Set([...Object.keys(local),...Object.keys(remote)])].map(k=>[k,combine(base?.[k],local[k],remote[k],path+'.'+k)]));
  }
